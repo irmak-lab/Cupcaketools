@@ -101,7 +101,7 @@ select.fmp-sel{width:100%;font:inherit;font-size:16px;background:var(--panel);co
 
 <div class="band" id="tour">
   <h2 style="font-size:clamp(24px,3vw,32px);line-height:1.05;margin:0 0 6px;color:var(--head)">Give me a tour 🧁</h2>
-  <p class="lede">Builds the next tour from step 1, starting after your last booked show. Every city plays between the min and max days after its last show (last visit or booked show, whichever is later), at 12, 14, 16, 18, 20 or 22 local time. Shows are spaced 17h apart in Stockholm time when possible, 18h or 19h when not, and up to 24h only when no city fits otherwise. The most overdue city goes first.</p>
+  <p class="lede">Builds the next tour from step 1, starting after your last booked show. Every city plays between the min and max days after its last show (last visit or booked show, whichever is later), at 12, 14, 16, 18, 20 or 22 local time. Shows are spaced 17h apart in Stockholm time when possible, 18h or 19h when not, and up to 24h only when no city fits otherwise. It tries thousands of city orders and wait lengths and keeps the tour that fits the most cities with the fewest pauses.</p>
   <div class="card">
     <div class="row2" style="flex-wrap:wrap">
       <div><label class="hint" for="genMin">Min days</label><input id="genMin" type="number" inputmode="numeric" value="43"></div>
@@ -1689,6 +1689,7 @@ select.fmp-sel{width:100%;font:inherit;font-size:16px;background:var(--panel);co
 
   const GEN_VALID_HOURS = [12, 14, 16, 18, 20, 22];
   const GEN_GAPS = [17, 18, 19, 20, 21, 22, 23, 24];   // 17 first, 18/19 next, 20–24 only when nothing else fits
+  const PAUSE_EXTRAS = [0, 0, 0, 12, 24, 36, 48, 72, 96, 120, 144, 168, 192, 240];
   const GEN_CITIES = CITY_ROWS.map(r => ({
     canon: normalizeCityKey(r[2]),
     name: r[2],
@@ -1703,13 +1704,34 @@ select.fmp-sel{width:100%;font:inherit;font-size:16px;background:var(--panel);co
   genCitySel.innerHTML += GEN_CITIES.map(c => c.name).sort().map(n => `<option>${escapeHtml(n)}</option>`).join("");
 
   let genLastText = "";
-  const zoneMemo = new Map();
 
-  function zoneParts(t, tz) {
-    const k = tz + "|" + t;
-    let p = zoneMemo.get(k);
-    if (!p) { p = getPartsInZone(t, tz); zoneMemo.set(k, p); }
-    return p;
+  // Hour table: for every city and every hour after the start, the city-local day
+  // if that hour is a valid show hour (12–22, on the hour), otherwise NaN.
+  // Built once per click so the search itself is only array lookups.
+  const GEN_TABLE_HOURS = 24 * 100;
+  const genDtf = Object.create(null);
+
+  function fastParts(t, tz) {
+    const f = genDtf[tz] || (genDtf[tz] = new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }));
+    const o = {};
+    for (const p of f.formatToParts(new Date(t))) if (p.type !== "literal") o[p.type] = +p.value;
+    return o;
+  }
+
+  function buildGenTable(t0) {
+    const byTz = Object.create(null);
+    return GEN_CITIES.map(c => {
+      if (byTz[c.tz]) return byTz[c.tz];
+      const arr = new Float64Array(GEN_TABLE_HOURS).fill(NaN);
+      for (let h = 0; h < GEN_TABLE_HOURS; h++) {
+        const p = fastParts(t0 + h * 3600000, c.tz);
+        if (p.minute === 0 && GEN_VALID_HOURS.includes(p.hour)) arr[h] = Date.UTC(p.year, p.month - 1, p.day);
+      }
+      return (byTz[c.tz] = arr);
+    });
   }
 
   function fmtDay(ts) {
@@ -1759,79 +1781,85 @@ select.fmp-sel{width:100%;font:inherit;font-size:16px;background:var(--panel);co
     return { utc: lb.utc, label: `${lb.e.date} ${lb.e.time} ${cityLabel(lb.e.cityCanon)} (last booked show)` };
   }
 
-  function slotCandidates(t, last, minD, maxD, used) {
+  // Cities (by index) that can play at hour h: valid local hour and inside their day window
+  function slotCandidates(table, h, last, minD, maxD, used) {
     const cands = [];
-    for (const c of GEN_CITIES) {
-      if (used.has(c.canon)) continue;
-      const p = zoneParts(t, c.tz);
-      if (p.minute !== 0 || !GEN_VALID_HOURS.includes(p.hour)) continue;
-      const dayTs = Date.UTC(p.year, p.month - 1, p.day);
-      const lt = last.get(c.canon);
-      const days = lt == null ? null : Math.round((dayTs - lt) / DAY_MS);
+    if (h < 0 || h >= GEN_TABLE_HOURS) return cands;
+    for (let i = 0; i < GEN_CITIES.length; i++) {
+      if (used[i]) continue;
+      const dayTs = table[i][h];
+      if (dayTs !== dayTs) continue; // NaN: not a show hour there
+      const lt = last[i];
+      const days = lt !== lt ? null : Math.round((dayTs - lt) / DAY_MS);
       if (days != null && (days < minD || days > maxD)) continue;
-      cands.push({ c, t, p, dayTs, days, deadline: lt == null ? -Infinity : lt + maxD * DAY_MS });
+      cands.push({ i, h, dayTs, days, deadline: lt !== lt ? -Infinity : lt + maxD * DAY_MS });
     }
     return cands;
   }
 
-  function buildTour(startUtc, baseLast, minD, maxD, maxShows, rng) {
-    const last = new Map(baseLast);
-    const used = new Set();
+  // One tour attempt, working in whole hours after the start show (h = 0).
+  function buildTour(table, baseLast, minD, maxD, maxShows, rng, delayH) {
+    const last = Float64Array.from(baseLast);
+    const used = new Uint8Array(GEN_CITIES.length);
     const plan = [];
-    let prev = startUtc;
+    let prev = 0;
 
     while (plan.length < maxShows) {
       let cands = [];
       let gapH = 0;
 
-      for (const g of GEN_GAPS) {
-        cands = slotCandidates(prev + g * 3600000, last, minD, maxD, used);
-        if (cands.length) { gapH = g; break; }
+      // Optional wait before the first show: lets more cities' windows open,
+      // so the rest of the tour can run at 17h without stopping.
+      if (!plan.length && delayH > 24) {
+        for (let h = delayH; h < delayH + 48; h++) {
+          cands = slotCandidates(table, h, last, minD, maxD, used);
+          if (cands.length) { gapH = h; break; }
+        }
+      } else {
+        for (const g of GEN_GAPS) {
+          cands = slotCandidates(table, prev + g, last, minD, maxD, used);
+          if (cands.length) { gapH = g; break; }
+        }
       }
 
-      // Nothing fits within 24h: pause until the first later hour where some city fits.
-      // Start scanning right after 24h, or at the next window opening if no window is open then.
+      // Nothing fits within 24h: pause until the first later hour where some city fits,
+      // optionally waiting longer so the rest can run without stopping.
       if (!cands.length) {
-        const after = prev + 25 * 3600000;
-        let from = Infinity;
-        GEN_CITIES.forEach(c => {
-          if (used.has(c.canon)) return;
-          const lt = last.get(c.canon);
-          if (lt == null) { from = Math.min(from, after); return; }
-          const open = lt + minD * DAY_MS, close = lt + (maxD + 1) * DAY_MS;
-          if (close <= after - DAY_MS) return;
-          from = Math.min(from, Math.max(after, open - DAY_MS));
-        });
-        if (from === Infinity) break;
-        const firstHour = Math.ceil((from - startUtc) / 3600000);
-        for (let h = firstHour; h < firstHour + 24 * 14; h++) {
-          const t = startUtc + h * 3600000;
-          cands = slotCandidates(t, last, minD, maxD, used);
-          if (cands.length) { gapH = Math.round((t - prev) / 3600000); break; }
+        let fitHour = -1;
+        for (let h = prev + 25; h < GEN_TABLE_HOURS; h++) {
+          if (slotCandidates(table, h, last, minD, maxD, used).length) { fitHour = h; break; }
+        }
+        if (fitHour < 0) break;
+        const extra = rng ? PAUSE_EXTRAS[Math.floor(rng() * PAUSE_EXTRAS.length)] : 0;
+        for (let h = fitHour + extra; h < fitHour + extra + 48; h++) {
+          cands = slotCandidates(table, h, last, minD, maxD, used);
+          if (cands.length) { gapH = h - prev; break; }
         }
         if (!cands.length) break;
       }
 
-      cands.sort((a, b) => (a.deadline - b.deadline) || a.c.name.localeCompare(b.c.name));
+      cands.sort((a, b) => (a.deadline - b.deadline) || GEN_CITIES[a.i].name.localeCompare(GEN_CITIES[b.i].name));
       const pickIdx = rng ? Math.floor(Math.pow(rng(), 2) * Math.min(cands.length, 4)) : 0;
       const ch = cands[pickIdx];
 
-      plan.push({ city: ch.c.name, canon: ch.c.canon, tz: ch.c.tz, utc: ch.t, gapH, days: ch.days, dayTs: ch.dayTs,
-                  local: `${pad2(ch.p.day)}.${pad2(ch.p.month)}.${ch.p.year} ${pad2(ch.p.hour)}:${pad2(ch.p.minute)}` });
-      last.set(ch.c.canon, ch.dayTs);
-      used.add(ch.c.canon);
-      prev = ch.t;
+      plan.push({ i: ch.i, h: ch.h, gapH, days: ch.days, dayTs: ch.dayTs });
+      last[ch.i] = ch.dayTs;
+      used[ch.i] = 1;
+      prev = ch.h;
     }
 
-    return { plan, last, prev };
+    return { plan };
   }
 
+  // Best tour: most cities inside their window, then fewest pauses (>24h),
+  // then fewest 20–24h gaps, then fewest 18–19h gaps, then shortest total waiting.
   function tourScore(r) {
-    const cities = new Set(r.plan.map(s => s.canon)).size;
+    const cities = r.plan.length;
     const pauses = r.plan.filter(s => s.gapH > 24).length;
-    const over19 = r.plan.filter(s => s.gapH > 19).length;
-    const over17 = r.plan.filter(s => s.gapH > 17).length;
-    return [cities, -pauses, -over19, -over17];
+    const over19 = r.plan.filter(s => s.gapH > 19 && s.gapH <= 24).length;
+    const over17 = r.plan.filter(s => s.gapH > 17 && s.gapH <= 19).length;
+    const wait = r.plan.reduce((sum, s) => sum + (s.gapH > 24 ? s.gapH : 0), 0);
+    return [cities, -pauses, -over19, -over17, -wait];
   }
 
   function betterTour(a, b) {
@@ -1860,13 +1888,63 @@ select.fmp-sel{width:100%;font:inherit;font-size:16px;background:var(--panel);co
     }
 
     const baseLast = lastShowDays();
-    let best = buildTour(start.utc, baseLast, minD, maxD, maxShows, null);
-    for (let i = 0; i < 300; i++) {
-      const r = buildTour(start.utc, baseLast, minD, maxD, maxShows, Math.random);
-      if (betterTour(r, best)) best = r;
+    const lastArr = GEN_CITIES.map(c => baseLast.has(c.canon) ? baseLast.get(c.canon) : NaN);
+    const table = buildGenTable(start.utc);
+
+    // Same paste + settings → same tour: the search uses a seeded random generator.
+    let seed = 2166136261;
+    const seedText = pagesArea.value + "|" + minD + "|" + maxD + "|" + maxShows + "|" + start.utc;
+    for (let k = 0; k < seedText.length; k++) seed = Math.imul(seed ^ seedText.charCodeAt(k), 16777619);
+    const rand = () => {
+      seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    // A run's choices come from a list of numbers, so a good run can be replayed with small changes
+    const run = (vals, delay) => {
+      let k = 0;
+      const usedVals = [];
+      const rng = () => { const v = k < vals.length ? vals[k] : rand(); k++; usedVals.push(v); return v; };
+      const r = buildTour(table, lastArr, minD, maxD, maxShows, rng, delay);
+      r.vals = usedVals;
+      r.delay = delay;
+      return r;
+    };
+
+    // 1) Spread out: start right away or after waits up to 14 days, many city orders each
+    let best = buildTour(table, lastArr, minD, maxD, maxShows, null, 0);
+    best.vals = null; best.delay = 0;
+    for (let delay = 0; delay <= 24 * 14; delay += 12) {
+      const det = buildTour(table, lastArr, minD, maxD, maxShows, null, delay);
+      if (betterTour(det, best)) { best = det; best.vals = null; best.delay = delay; }
+      for (let i = 0; i < 60; i++) {
+        const r = run([], delay);
+        if (betterTour(r, best)) best = r;
+      }
     }
 
-    const plan = best.plan;
+    // 2) Polish: replay the best tour with one to three choices changed, keep any that is at least as good
+    if (!best.vals) { const r = run([], best.delay); if (!betterTour(best, r)) best = r; }
+    for (let i = 0; i < 6000; i++) {
+      const vals = best.vals.slice();
+      const changes = 1 + Math.floor(rand() * 3);
+      for (let c = 0; c < changes && vals.length; c++) vals[Math.floor(rand() * vals.length)] = rand();
+      let delay = best.delay;
+      if (rand() < 0.15) delay = Math.max(0, delay + Math.round((rand() - 0.5) * 48));
+      const r = run(vals, delay);
+      if (!betterTour(best, r)) best = r;
+    }
+
+    // Turn hour slots back into real times
+    const plan = best.plan.map(s => {
+      const c = GEN_CITIES[s.i];
+      const utc = start.utc + s.h * 3600000;
+      const p = fastParts(utc, c.tz);
+      return { city: c.name, canon: c.canon, tz: c.tz, utc, gapH: s.gapH, days: s.days, dayTs: s.dayTs,
+               local: `${pad2(p.day)}.${pad2(p.month)}.${p.year} ${pad2(p.hour)}:${pad2(p.minute)}` };
+    });
     let prevUtc = start.utc;
     const rows = plan.map((s, i) => {
       const gapMs = s.utc - prevUtc;
@@ -1917,7 +1995,7 @@ select.fmp-sel{width:100%;font:inherit;font-size:16px;background:var(--panel);co
     let notes = "";
     const pauses = plan.filter(s => s.gapH > 24);
     if (pauses.length) {
-      notes += `<p style="margin:0 0 6px"><b>Pause before ${pauses.map(s => escapeHtml(`${s.local} ${s.city}`)).join(", ")}</b>: no city's 43-day window was open at a valid hour within 24h, so the tour waits for the next one.</p>`;
+      notes += `<p style="margin:0 0 6px"><b>Pause before ${pauses.map(s => escapeHtml(`${s.local} ${s.city}`)).join(", ")}</b>: no city could play within 24h there. Where a pause is longer than needed, waiting there lets the rest of the tour run without stopping again.</p>`;
     }
     if (notIn.length) {
       notes += `<p style="margin:0 0 4px;font-weight:800">Not in this tour (${notIn.length})</p>` +
@@ -1926,7 +2004,10 @@ select.fmp-sel{width:100%;font:inherit;font-size:16px;background:var(--panel);co
     genNotes.innerHTML = notes;
   }
 
-  document.getElementById("genRun").addEventListener("click", makeTour);
+  document.getElementById("genRun").addEventListener("click", () => {
+    genStatus.textContent = "Trying city orders and start times… 🧁";
+    setTimeout(makeTour, 30);
+  });
   document.getElementById("genCopy").addEventListener("click", async () => {
     if (!genLastText) { genStatus.textContent = "Make a tour first 🌸"; return; }
     try { await navigator.clipboard.writeText(genLastText); } catch { fallbackCopyText(genLastText); }
