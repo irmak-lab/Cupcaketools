@@ -58,7 +58,10 @@ details{font-size:14px;color:var(--soft)}summary{cursor:pointer;font-weight:600}
         <label class="t" for="pagesInput">1 · Popmundo pages</label>
         <p class="hint">Copy Upcoming performances and Cities visited (whole page or just the tables, one after the other or both at once) and paste here. Rows with a show time count as booked, rows with only a date count as last visits; everything else is ignored.</p>
         <textarea id="pagesInput" placeholder="Paste Upcoming performances + Cities visited…" style="height:150px"></textarea>
-        <div class="count" id="pagesCount">Nothing pasted yet</div>
+        <div class="btns" style="margin-top:10px;align-items:center">
+          <div class="count" id="pagesCount" style="flex:1;margin:0">Nothing pasted yet</div>
+          <button id="pagesClear" type="button" style="background:var(--lilac);color:var(--ink)">Clear pages</button>
+        </div>
       </div>
 
       <div class="card">
@@ -948,6 +951,15 @@ details{font-size:14px;color:var(--soft)}summary{cursor:pointer;font-weight:600}
     updateDataStatus();
   });
   pagesArea.addEventListener("input", () => { lsSet(KEY_PAGES, pagesArea.value); reparsePages(); });
+
+  document.getElementById("pagesClear").addEventListener("click", () => {
+    pagesArea.value = "";
+    lsSet(KEY_PAGES, "");
+    reparsePages();
+    resultsBox.innerHTML = "";
+    lastReport = "";
+    statusMsg.textContent = "Ready 🌸";
+  });
 
   function escapeHtml(s) {
     return String(s || "")
