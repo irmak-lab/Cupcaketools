@@ -45,17 +45,22 @@ button:focus-visible{outline:3px solid var(--head);outline-offset:2px}
 #pm-results{max-height:75vh;overflow-y:auto}
 .empty{color:var(--soft);text-align:center;padding:30px 10px}
 details{font-size:14px;color:var(--soft)}summary{cursor:pointer;font-weight:600}
+select.fmp-sel{width:100%;font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:2px solid var(--border);border-radius:12px;padding:10px}
+#fmp-output .heading,#fmp-output .section-title{font-weight:800;color:var(--head)}
+#genOut td,#genOut th{padding:5px 8px;border-bottom:1px solid var(--lilac)}
+.scroll{overflow-x:auto}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--lilac)}.stack td{display:flow-root;border:0!important;padding:3px 0!important;padding-inline-start:8em!important;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--soft)}}
 </style>
 </head>
 <body>
 <div class="band">
   <h1>Tour gap checker 🧁</h1>
-  <p class="lede">Paste Upcoming performances and Cities visited once, then use any of the three tools: the day-gap check for a new tour plan, <a href="#stockholm" style="color:var(--head)">Stockholm time</a>, and <a href="#missing" style="color:var(--head)">missing cities</a> from Invitations.</p>
+  <p class="lede">Paste Cities visited and your current tour (Upcoming performances) once, then use any tool: the day-gap check for a new tour plan, <a href="#tour" style="color:var(--head)">give me a tour</a>, <a href="#stockholm" style="color:var(--head)">Stockholm time</a>, <a href="#panda" style="color:var(--head)">Panda Planner</a> and <a href="#missing" style="color:var(--head)">missing cities</a> from Invitations.</p>
 
   <div class="grid">
     <div>
       <div class="card">
-        <label class="t" for="pagesInput">1 · Popmundo pages</label>
+        <label class="t" for="pagesInput">1 · Cities visited + Current Tour</label>
         <p class="hint">Copy Upcoming performances and Cities visited (whole page or just the tables, one after the other or both at once) and paste here. Rows with a show time count as booked, rows with only a date count as last visits; everything else is ignored.</p>
         <textarea id="pagesInput" placeholder="Paste Upcoming performances + Cities visited…" style="height:150px"></textarea>
         <div class="btns" style="margin-top:10px;align-items:center">
@@ -94,6 +99,32 @@ details{font-size:14px;color:var(--soft)}summary{cursor:pointer;font-weight:600}
   </div>
 </div>
 
+<div class="band" id="tour">
+  <h2 style="font-size:clamp(24px,3vw,32px);line-height:1.05;margin:0 0 6px;color:var(--head)">Give me a tour 🧁</h2>
+  <p class="lede">Builds the next tour from step 1, starting after your last booked show. Every city plays between the min and max days after its last show (last visit or booked show, whichever is later), at 12, 14, 16, 18, 20 or 22 local time. Shows are spaced 17h apart in Stockholm time when possible, 18h or 19h when not, and up to 24h only when no city fits otherwise. The most overdue city goes first.</p>
+  <div class="card">
+    <div class="row2" style="flex-wrap:wrap">
+      <div><label class="hint" for="genMin">Min days</label><input id="genMin" type="number" inputmode="numeric" value="43"></div>
+      <div><label class="hint" for="genMax">Max days</label><input id="genMax" type="number" inputmode="numeric" value="54"></div>
+      <div><label class="hint" for="genShows">Max shows</label><input id="genShows" type="number" inputmode="numeric" value="49"></div>
+    </div>
+    <p class="hint" style="margin:12px 0 4px">Start after: <b id="genStartAuto">last booked show from step 1</b>. To start somewhere else, set all three:</p>
+    <div class="row2" style="flex-wrap:wrap">
+      <div><label class="hint" for="genDate">Date</label><input id="genDate" type="date"></div>
+      <div><label class="hint" for="genTime">Local time</label><select id="genTime" style="width:100%;font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:2px solid var(--border);border-radius:12px;padding:10px"><option value="">—</option><option>12:00</option><option>14:00</option><option>16:00</option><option>18:00</option><option>20:00</option><option>22:00</option></select></div>
+      <div><label class="hint" for="genCity">City</label><select id="genCity" style="width:100%;font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:2px solid var(--border);border-radius:12px;padding:10px"><option value="">—</option></select></div>
+    </div>
+    <div class="btns" style="margin-top:12px">
+      <button id="genRun" type="button" style="flex:2;background:var(--cyan);color:#fff">Make tour</button>
+      <button id="genCopy" type="button" style="flex:1;background:var(--head);color:#fff">Copy plan</button>
+      <button id="genToPlan" type="button" style="flex:1;background:var(--lilac);color:var(--ink)">Put in step 2</button>
+    </div>
+    <div id="genStatus" class="count" style="margin-top:10px"></div>
+    <div id="genOut" class="scroll" style="margin-top:8px"></div>
+    <div id="genNotes" style="margin-top:10px;font-size:14px"></div>
+  </div>
+</div>
+
 <div class="band" id="stockholm">
   <h2 style="font-size:clamp(24px,3vw,32px);line-height:1.05;margin:0 0 6px;color:var(--head)">Stockholm time 🐼</h2>
   <p class="lede">Converts each show from the city's local time to UTC, then to Stockholm time, and lists the hour gap between one show and the next. Time zones and summer/winter time come from your browser's built-in time zone database.</p>
@@ -111,6 +142,36 @@ details{font-size:14px;color:var(--soft)}summary{cursor:pointer;font-weight:600}
     <div id="pandaTimeCalcSkipped" class="hint" style="margin-top:8px"></div>
     <pre id="pandaTimeCalcOutput" style="margin:8px 0 0;min-height:120px;white-space:pre;overflow:auto;border:2px solid var(--border);border-radius:12px;padding:10px;font-size:13px;line-height:1.45"></pre>
     <div id="pandaTimeCalcErrors" style="margin-top:6px;color:#c62828;font-size:13px;white-space:pre-wrap"></div>
+  </div>
+</div>
+
+<div class="band" id="panda">
+  <h2 style="font-size:clamp(24px,3vw,32px);line-height:1.05;margin:0 0 6px;color:var(--head)">Panda Planner 🐼</h2>
+  <p class="lede">Pick a start show, how many shows and the hours between them. For each step it lists, in Stockholm time, every city where that moment is a valid show hour. Lucky Choice picks a route through them.</p>
+  <div class="grid">
+    <div class="card" id="fmp-panel">
+      <div class="row2" style="flex-wrap:wrap">
+        <div><label class="hint" for="fmp-date">Date</label><input type="date" id="fmp-date"></div>
+        <div><label class="hint" for="fmp-city">Starting city</label><select id="fmp-city" class="fmp-sel"><option value="">— select —</option></select></div>
+      </div>
+      <div class="row2" style="flex-wrap:wrap;margin-top:8px">
+        <div><label class="hint" for="fmp-time">Starting time</label><select id="fmp-time" class="fmp-sel"><option value="">— select —</option></select></div>
+        <div><label class="hint" for="fmp-shows">Number of shows</label><select id="fmp-shows" class="fmp-sel"><option value="">— select —</option></select></div>
+        <div><label class="hint" for="fmp-hours">Hours between</label><select id="fmp-hours" class="fmp-sel"><option value="">— select —</option></select></div>
+      </div>
+      <p class="hint" style="margin:12px 0 4px">Direction</p>
+      <div style="display:flex;gap:18px">
+        <label><input type="radio" name="fmp-dir" value="back" checked> Back</label>
+        <label><input type="radio" name="fmp-dir" value="forward"> Forward</label>
+      </div>
+      <div class="btns" style="margin-top:12px">
+        <button id="fmp-btn-calc" type="button" style="flex:1;background:var(--cyan);color:#fff">Calculate</button>
+        <button id="fmp-btn-lucky" type="button" style="flex:1;background:var(--head);color:#fff">Lucky Choice</button>
+      </div>
+    </div>
+    <div class="card">
+      <div id="fmp-output" style="max-height:70vh;overflow-y:auto;white-space:pre-wrap;font-size:14px;line-height:1.55"><span class="hint">Results show up here.</span></div>
+    </div>
   </div>
 </div>
 
@@ -723,6 +784,20 @@ details{font-size:14px;color:var(--soft)}summary{cursor:pointer;font-weight:600}
     if (m && m.index > 0 && !/\d/.test(s.slice(0, m.index))) s = s.slice(m.index);
     s = s.trim();
     if (!m && !/\d/.test(s) && s.split(/\s+/).length <= 2) return "";
+
+    // Upcoming-performances row pasted as a plan line:
+    // "06.12.2026, 14:00 <TAB> Stadium in Vilnius <TAB> 29792 <TAB> Stadium year 157 … Details"
+    // → "06.12.2026 14:00 Vilnius". Only for lines with a single time, so two-show rows stay as they are.
+    const pm = s.match(/^(\d{1,2}[.\/]\d{1,2}[.\/]\d{4}),?\s+(\d{1,2}:\d{2})(?::\d{2})?\s+([\s\S]+)$/);
+    if (pm && !/\b\d{1,2}:\d{2}\b/.test(pm[3])) {
+      const rest = pm[3];
+      if (/\t/.test(rest) || /\bin\s/i.test(rest) || /details\s*$/i.test(rest)) {
+        if (FESTIVAL_RE.test(rest)) return `${pm[1]} ${pm[2]} Big Bang`;
+        const palooza = rest.match(PALOOZA_RE);
+        const canon = findCityIn(rest.split("\t")[0]) || findCityIn(rest);
+        if (canon) return `${pm[1]} ${pm[2]} ${CANON_TO_EN[canon]}${palooza ? " Popopalooza" : ""}`;
+      }
+    }
     return s;
   }
 
@@ -919,6 +994,7 @@ details{font-size:14px;color:var(--soft)}summary{cursor:pointer;font-weight:600}
     pagesCount.textContent = pagesArea.value.trim()
       ? `${pageData.upcoming.length} booked shows · ${pageData.visits.length} city visits read`
       : "Nothing pasted yet";
+    updateGenStartLabel();
   }
 
   function reparsePages() {
@@ -1608,6 +1684,264 @@ details{font-size:14px;color:var(--soft)}summary{cursor:pointer;font-weight:600}
   });
 
   /********************************************************************
+   * GIVE ME A TOUR — builds the next tour from Cities visited + Current Tour
+   ********************************************************************/
+
+  const GEN_VALID_HOURS = [12, 14, 16, 18, 20, 22];
+  const GEN_GAPS = [17, 18, 19, 20, 21, 22, 23, 24];   // 17 first, 18/19 next, 20–24 only when nothing else fits
+  const GEN_CITIES = CITY_ROWS.map(r => ({
+    canon: normalizeCityKey(r[2]),
+    name: r[2],
+    tz: CITY_TZ[r[2]]
+  })).filter(c => c.tz);
+
+  const genOut = document.getElementById("genOut");
+  const genNotes = document.getElementById("genNotes");
+  const genStatus = document.getElementById("genStatus");
+  const genStartAuto = document.getElementById("genStartAuto");
+  const genCitySel = document.getElementById("genCity");
+  genCitySel.innerHTML += GEN_CITIES.map(c => c.name).sort().map(n => `<option>${escapeHtml(n)}</option>`).join("");
+
+  let genLastText = "";
+  const zoneMemo = new Map();
+
+  function zoneParts(t, tz) {
+    const k = tz + "|" + t;
+    let p = zoneMemo.get(k);
+    if (!p) { p = getPartsInZone(t, tz); zoneMemo.set(k, p); }
+    return p;
+  }
+
+  function fmtDay(ts) {
+    const d = new Date(ts);
+    return `${pad2(d.getUTCDate())}.${pad2(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+  }
+
+  function bookedUtc(e) {
+    const tz = CITY_TZ[cityLabel(e.cityCanon)];
+    const m = String(e.date).match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+    const tm = String(e.time || "").match(/^(\d{1,2}):(\d{2})$/);
+    if (!tz || !m || !tm) return null;
+    return zonedLocalTimeToUtcMs(+m[3], +m[2], +m[1], +tm[1], +tm[2], tz);
+  }
+
+  // Each city's previous show = latest of last visit and booked shows (calendar day, city-local)
+  function lastShowDays() {
+    const last = new Map();
+    pageData.visits.concat(pageData.upcoming).forEach(e => {
+      if (e.ts == null) return;
+      const cur = last.get(e.cityCanon);
+      if (cur == null || e.ts > cur) last.set(e.cityCanon, e.ts);
+    });
+    return last;
+  }
+
+  function lastBookedShow() {
+    let best = null;
+    pageData.upcoming.forEach(e => {
+      const u = bookedUtc(e);
+      if (u != null && (!best || u > best.utc)) best = { utc: u, e };
+    });
+    return best;
+  }
+
+  function genStartPoint() {
+    const dv = document.getElementById("genDate").value;
+    const tv = document.getElementById("genTime").value;
+    const cv = genCitySel.value;
+    if (dv && tv && cv) {
+      const [y, mo, d] = dv.split("-").map(Number);
+      const [h, mi] = tv.split(":").map(Number);
+      return { utc: zonedLocalTimeToUtcMs(y, mo, d, h, mi, CITY_TZ[cv]), label: `${pad2(d)}.${pad2(mo)}.${y} ${tv} ${cv} (your start)` };
+    }
+    const lb = lastBookedShow();
+    if (!lb) return null;
+    return { utc: lb.utc, label: `${lb.e.date} ${lb.e.time} ${cityLabel(lb.e.cityCanon)} (last booked show)` };
+  }
+
+  function slotCandidates(t, last, minD, maxD, used) {
+    const cands = [];
+    for (const c of GEN_CITIES) {
+      if (used.has(c.canon)) continue;
+      const p = zoneParts(t, c.tz);
+      if (p.minute !== 0 || !GEN_VALID_HOURS.includes(p.hour)) continue;
+      const dayTs = Date.UTC(p.year, p.month - 1, p.day);
+      const lt = last.get(c.canon);
+      const days = lt == null ? null : Math.round((dayTs - lt) / DAY_MS);
+      if (days != null && (days < minD || days > maxD)) continue;
+      cands.push({ c, t, p, dayTs, days, deadline: lt == null ? -Infinity : lt + maxD * DAY_MS });
+    }
+    return cands;
+  }
+
+  function buildTour(startUtc, baseLast, minD, maxD, maxShows, rng) {
+    const last = new Map(baseLast);
+    const used = new Set();
+    const plan = [];
+    let prev = startUtc;
+
+    while (plan.length < maxShows) {
+      let cands = [];
+      let gapH = 0;
+
+      for (const g of GEN_GAPS) {
+        cands = slotCandidates(prev + g * 3600000, last, minD, maxD, used);
+        if (cands.length) { gapH = g; break; }
+      }
+
+      // Nothing fits within 24h: pause until the first later hour where some city fits.
+      // Start scanning right after 24h, or at the next window opening if no window is open then.
+      if (!cands.length) {
+        const after = prev + 25 * 3600000;
+        let from = Infinity;
+        GEN_CITIES.forEach(c => {
+          if (used.has(c.canon)) return;
+          const lt = last.get(c.canon);
+          if (lt == null) { from = Math.min(from, after); return; }
+          const open = lt + minD * DAY_MS, close = lt + (maxD + 1) * DAY_MS;
+          if (close <= after - DAY_MS) return;
+          from = Math.min(from, Math.max(after, open - DAY_MS));
+        });
+        if (from === Infinity) break;
+        const firstHour = Math.ceil((from - startUtc) / 3600000);
+        for (let h = firstHour; h < firstHour + 24 * 14; h++) {
+          const t = startUtc + h * 3600000;
+          cands = slotCandidates(t, last, minD, maxD, used);
+          if (cands.length) { gapH = Math.round((t - prev) / 3600000); break; }
+        }
+        if (!cands.length) break;
+      }
+
+      cands.sort((a, b) => (a.deadline - b.deadline) || a.c.name.localeCompare(b.c.name));
+      const pickIdx = rng ? Math.floor(Math.pow(rng(), 2) * Math.min(cands.length, 4)) : 0;
+      const ch = cands[pickIdx];
+
+      plan.push({ city: ch.c.name, canon: ch.c.canon, tz: ch.c.tz, utc: ch.t, gapH, days: ch.days, dayTs: ch.dayTs,
+                  local: `${pad2(ch.p.day)}.${pad2(ch.p.month)}.${ch.p.year} ${pad2(ch.p.hour)}:${pad2(ch.p.minute)}` });
+      last.set(ch.c.canon, ch.dayTs);
+      used.add(ch.c.canon);
+      prev = ch.t;
+    }
+
+    return { plan, last, prev };
+  }
+
+  function tourScore(r) {
+    const cities = new Set(r.plan.map(s => s.canon)).size;
+    const pauses = r.plan.filter(s => s.gapH > 24).length;
+    const over19 = r.plan.filter(s => s.gapH > 19).length;
+    const over17 = r.plan.filter(s => s.gapH > 17).length;
+    return [cities, -pauses, -over19, -over17];
+  }
+
+  function betterTour(a, b) {
+    const sa = tourScore(a), sb = tourScore(b);
+    for (let i = 0; i < sa.length; i++) if (sa[i] !== sb[i]) return sa[i] > sb[i];
+    return false;
+  }
+
+  function updateGenStartLabel() {
+    const lb = lastBookedShow();
+    genStartAuto.textContent = lb
+      ? `${lb.e.date} ${lb.e.time} ${cityLabel(lb.e.cityCanon)} (last booked show)`
+      : "last booked show from step 1 (none pasted yet)";
+  }
+
+  function makeTour() {
+    const minD = parseInt(document.getElementById("genMin").value, 10) || 43;
+    const maxD = parseInt(document.getElementById("genMax").value, 10) || 54;
+    const maxShows = parseInt(document.getElementById("genShows").value, 10) || 49;
+    const start = genStartPoint();
+
+    if (!start) {
+      genStatus.textContent = "Paste your current tour in step 1, or set a start date, time and city.";
+      genOut.innerHTML = ""; genNotes.innerHTML = ""; genLastText = "";
+      return;
+    }
+
+    const baseLast = lastShowDays();
+    let best = buildTour(start.utc, baseLast, minD, maxD, maxShows, null);
+    for (let i = 0; i < 300; i++) {
+      const r = buildTour(start.utc, baseLast, minD, maxD, maxShows, Math.random);
+      if (betterTour(r, best)) best = r;
+    }
+
+    const plan = best.plan;
+    let prevUtc = start.utc;
+    const rows = plan.map((s, i) => {
+      const gapMs = s.utc - prevUtc;
+      prevUtc = s.utc;
+      const gapColor = s.gapH === 17 ? "inherit" : (s.gapH <= 19 ? "#FB8C00" : "#E53935");
+      const gapText = formatGap(gapMs) + (s.gapH > 24 ? " pause" : "");
+      return `<tr>
+        <td style="text-align:right">${i + 1}</td>
+        <td style="white-space:nowrap">${escapeHtml(s.local)}</td>
+        <td>${escapeHtml(s.city)}</td>
+        <td style="white-space:nowrap">${escapeHtml(formatInZone(s.utc, STOCKHOLM_TZ))}</td>
+        <td style="text-align:right;white-space:nowrap;color:${gapColor};font-weight:${s.gapH === 17 ? 400 : 800}">${escapeHtml(gapText)}</td>
+        <td style="text-align:right">${s.days == null ? "first" : s.days + "d"}</td>
+      </tr>`;
+    }).join("");
+
+    genOut.innerHTML = plan.length ? `
+      <table class="stack" style="width:100%;border-collapse:collapse;font-size:14px">
+        <thead><tr style="text-align:left;color:var(--head)">
+          <th style="text-align:right">#</th><th>Local show</th><th>City</th><th>Stockholm</th><th style="text-align:right">Gap</th><th style="text-align:right">Since last</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>` : "";
+
+    genLastText = plan.map(s => `${s.local} ${s.city}`).join("\n");
+
+    const g17 = plan.filter(s => s.gapH === 17).length;
+    const g1819 = plan.filter(s => s.gapH === 18 || s.gapH === 19).length;
+    const gPause = plan.filter(s => s.gapH > 24).length;
+    const gLong = plan.length - g17 - g1819 - gPause;
+    genStatus.textContent = plan.length
+      ? `${plan.length} shows after ${start.label} · ${g17}×17h · ${g1819}×18–19h · ${gLong}×20–24h${gPause ? ` · ${gPause} pause${gPause > 1 ? "s" : ""}` : ""}`
+      : `No city fits after ${start.label}`;
+
+    // Cities left out, with the day window they can play in
+    const used = new Set(plan.map(s => s.canon));
+    const startDay = (() => { const p = getPartsInZone(start.utc, STOCKHOLM_TZ); return Date.UTC(p.year, p.month - 1, p.day); })();
+    const endDay = plan.length ? plan[plan.length - 1].dayTs : startDay;
+    const notIn = GEN_CITIES.filter(c => !used.has(c.canon)).map(c => {
+      const lt = baseLast.get(c.canon);
+      if (lt == null) return { name: c.name, sort: -Infinity, text: "no last show in step 1" };
+      const from = lt + minD * DAY_MS, to = lt + maxD * DAY_MS;
+      const note = to < startDay ? " · already past max days"
+        : (to <= endDay ? " · window closed before it fit, book it as soon as you can" : "");
+      return { name: c.name, sort: from, text: `last ${fmtDay(lt)} · window ${fmtDay(from)}–${fmtDay(to)}${note}` };
+    }).sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name));
+
+    let notes = "";
+    const pauses = plan.filter(s => s.gapH > 24);
+    if (pauses.length) {
+      notes += `<p style="margin:0 0 6px"><b>Pause before ${pauses.map(s => escapeHtml(`${s.local} ${s.city}`)).join(", ")}</b>: no city's 43-day window was open at a valid hour within 24h, so the tour waits for the next one.</p>`;
+    }
+    if (notIn.length) {
+      notes += `<p style="margin:0 0 4px;font-weight:800">Not in this tour (${notIn.length})</p>` +
+        notIn.map(n => `<div>${escapeHtml(n.name)} <span style="color:var(--soft)">· ${escapeHtml(n.text)}</span></div>`).join("");
+    }
+    genNotes.innerHTML = notes;
+  }
+
+  document.getElementById("genRun").addEventListener("click", makeTour);
+  document.getElementById("genCopy").addEventListener("click", async () => {
+    if (!genLastText) { genStatus.textContent = "Make a tour first 🌸"; return; }
+    try { await navigator.clipboard.writeText(genLastText); } catch { fallbackCopyText(genLastText); }
+    genStatus.textContent = "Plan copied 🧁";
+  });
+  document.getElementById("genToPlan").addEventListener("click", () => {
+    if (!genLastText) { genStatus.textContent = "Make a tour first 🌸"; return; }
+    inputArea.value = genLastText;
+    lsSet(KEY_DATA, inputArea.value);
+    runCheck();
+    const planBox = document.getElementById("dataInput");
+    if (planBox.scrollIntoView) planBox.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+
+  /********************************************************************
    * MISSING CITIES FROM INVITATIONS (from the invitations userscript)
    ********************************************************************/
 
@@ -1829,6 +2163,491 @@ Vilnius
 
   init();
 }
+</script>
+
+<script>
+// Labels stacked table cells on phones
+new MutationObserver(() => {
+  for (const c of document.querySelectorAll('.stack td:not([data-l])')) {
+    let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan;
+    c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || '';
+  }
+}).observe(document.body, { childList: true, subtree: true });
+</script>
+
+<script>
+// ─── For My Panda (Panda Planner) — logic unchanged, drawn into the page section ───
+(function () {
+    "use strict";
+
+    const ALL_TIMEZONES = [
+        { name: "Amsterdam",      tz: "Europe/Amsterdam" },
+        { name: "Ankara",         tz: "Europe/Istanbul" },
+        { name: "Antalya",        tz: "Europe/Istanbul" },
+        { name: "Baku",           tz: "Asia/Baku" },
+        { name: "Barcelona",      tz: "Europe/Amsterdam" },
+        { name: "Belgrade",       tz: "Europe/Belgrade" },
+        { name: "Berlin",         tz: "Europe/Berlin" },
+        { name: "Brussels",       tz: "Europe/Brussels" },
+        { name: "Bucharest",      tz: "Europe/Bucharest" },
+        { name: "Budapest",       tz: "Europe/Budapest" },
+        { name: "Buenos Aires",   tz: "America/Argentina/Buenos_Aires" },
+        { name: "Chicago",        tz: "America/Chicago" },
+        { name: "Copenhagen",     tz: "Europe/Copenhagen" },
+        { name: "Dubrovnik",      tz: "Europe/Zagreb" },
+        { name: "Glasgow",        tz: "Europe/London" },
+        { name: "Helsinki",       tz: "Europe/Helsinki" },
+        { name: "Istanbul",       tz: "Europe/Istanbul" },
+        { name: "Izmir",          tz: "Europe/Istanbul" },
+        { name: "Jakarta",        tz: "Asia/Jakarta" },
+        { name: "Johannesburg",   tz: "Africa/Johannesburg" },
+        { name: "Kyiv",           tz: "Europe/Kyiv" },
+        { name: "London",         tz: "Europe/London" },
+        { name: "Los Angeles",    tz: "America/Los_Angeles" },
+        { name: "Madrid",         tz: "Europe/Madrid" },
+        { name: "Manila",         tz: "Asia/Manila" },
+        { name: "Melbourne",      tz: "Australia/Melbourne" },
+        { name: "Mexico City",    tz: "America/Mexico_City" },
+        { name: "Milan",          tz: "Europe/Rome" },
+        { name: "Montreal",       tz: "America/Toronto" },
+        { name: "Moscow",         tz: "Europe/Moscow" },
+        { name: "Nashville",      tz: "America/Chicago" },
+        { name: "New York",       tz: "America/New_York" },
+        { name: "Paris",          tz: "Europe/Paris" },
+        { name: "Porto",          tz: "Europe/Lisbon" },
+        { name: "Rio de Janeiro", tz: "America/Sao_Paulo" },
+        { name: "Rome",           tz: "Europe/Rome" },
+        { name: "São Paulo",      tz: "America/Sao_Paulo" },
+        { name: "Sarajevo",       tz: "Europe/Sarajevo" },
+        { name: "Seattle",        tz: "America/Los_Angeles" },
+        { name: "Shanghai",       tz: "Asia/Shanghai" },
+        { name: "Singapore",      tz: "Asia/Singapore" },
+        { name: "Sofia",          tz: "Europe/Sofia" },
+        { name: "Stockholm",      tz: "Europe/Stockholm" },
+        { name: "Tallinn",        tz: "Europe/Tallinn" },
+        { name: "Tokyo",          tz: "Asia/Tokyo" },
+        { name: "Toronto",        tz: "America/Toronto" },
+        { name: "Tromsø",         tz: "Europe/Oslo" },
+        { name: "Vilnius",        tz: "Europe/Vilnius" },
+        { name: "Warsaw",         tz: "Europe/Warsaw" }
+    ];
+
+    const VALID_SHOW_HOURS = [12, 14, 16, 18, 20, 22];
+
+    function getLocalHour(date, tz) {
+        const parts = {};
+
+        new Intl.DateTimeFormat("en-US", {
+            timeZone: tz,
+            hour: "2-digit",
+            hour12: false
+        }).formatToParts(date).forEach((p) => {
+            parts[p.type] = p.value;
+        });
+
+        const h = parseInt(parts.hour, 10);
+        return h === 24 ? 0 : h;
+    }
+
+    function formatInTz(date, tz) {
+        const opts = {
+            timeZone: tz,
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false
+        };
+
+        const parts = new Intl.DateTimeFormat("en-GB", opts).formatToParts(date);
+        const get = (type) => parts.find((p) => p.type === type)?.value || "";
+
+        let hour = get("hour");
+        if (hour === "24") hour = "00";
+
+        return `${get("day")}.${get("month")}.${get("year")} ${hour}:${get("minute")}`;
+    }
+
+    function getTzAbbrev(date, tz) {
+        const parts = new Intl.DateTimeFormat("en-GB", {
+            timeZone: tz,
+            timeZoneName: "short"
+        }).formatToParts(date);
+
+        return parts.find((p) => p.type === "timeZoneName")?.value || "";
+    }
+
+    function getTzOffsetMs(utcDate, tz) {
+        const parts = {};
+
+        new Intl.DateTimeFormat("en-US", {
+            timeZone: tz,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false
+        }).formatToParts(utcDate).forEach((p) => {
+            if (p.type !== "literal") {
+                parts[p.type] = parseInt(p.value, 10);
+            }
+        });
+
+        const h = parts.hour === 24 ? 0 : parts.hour;
+
+        const localAsUtc = Date.UTC(
+            parts.year,
+            parts.month - 1,
+            parts.day,
+            h,
+            parts.minute,
+            parts.second
+        );
+
+        return localAsUtc - utcDate.getTime();
+    }
+
+    function localToUtc(year, month, day, hour, minute, tz) {
+        const wantedWallClockAsUtc = Date.UTC(year, month - 1, day, hour, minute, 0);
+
+        const off1 = getTzOffsetMs(new Date(wantedWallClockAsUtc), tz);
+        const attempt1 = wantedWallClockAsUtc - off1;
+
+        const off2 = getTzOffsetMs(new Date(attempt1), tz);
+        return wantedWallClockAsUtc - off2;
+    }
+
+    function getWallClock(utcMs, tz) {
+        const parts = {};
+
+        new Intl.DateTimeFormat("en-US", {
+            timeZone: tz,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false
+        }).formatToParts(new Date(utcMs)).forEach((p) => {
+            if (p.type !== "literal") {
+                parts[p.type] = parseInt(p.value, 10);
+            }
+        });
+
+        if (parts.hour === 24) parts.hour = 0;
+
+        return parts;
+    }
+
+    function addHoursToWallClock(year, month, day, hour, minute, hoursToAdd) {
+        const d = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));
+        d.setUTCHours(d.getUTCHours() + hoursToAdd);
+
+        return {
+            year: d.getUTCFullYear(),
+            month: d.getUTCMonth() + 1,
+            day: d.getUTCDate(),
+            hour: d.getUTCHours(),
+            minute: d.getUTCMinutes()
+        };
+    }
+
+    function calculateConcertTimes(startDate, startCity, startTime, numConcerts, hoursBetween, direction) {
+        const stockholmTz = "Europe/Stockholm";
+        const cityEntry = ALL_TIMEZONES.find((c) => c.name === startCity);
+
+        if (!cityEntry) {
+            throw new Error(`City not found: ${startCity}`);
+        }
+
+        const [day, month, year] = startDate.split(".").map(Number);
+        const [hour, minute] = startTime.split(":").map(Number);
+
+        const startUtc = localToUtc(year, month, day, hour, minute, cityEntry.tz);
+        const stk = getWallClock(startUtc, stockholmTz);
+
+        let stkYear = stk.year;
+        let stkMonth = stk.month;
+        let stkDay = stk.day;
+        let stkHour = stk.hour;
+        let stkMinute = stk.minute;
+
+        const results = [];
+
+        for (let i = 0; i < numConcerts; i++) {
+            const currentUtc = localToUtc(
+                stkYear,
+                stkMonth,
+                stkDay,
+                stkHour,
+                stkMinute,
+                stockholmTz
+            );
+
+            const refDate = new Date(currentUtc);
+            const suitableCities = [];
+
+            for (const city of ALL_TIMEZONES) {
+                const localHour = getLocalHour(refDate, city.tz);
+
+                if (VALID_SHOW_HOURS.includes(localHour)) {
+                    suitableCities.push({
+                        city: city.name,
+                        time: formatInTz(refDate, city.tz)
+                    });
+                }
+            }
+
+            const cetTime = formatInTz(refDate, stockholmTz);
+            const cetAbbrev = getTzAbbrev(refDate, stockholmTz);
+
+            results.push({
+                concertNum: i + 1,
+                cetTime: `${cetTime} ${cetAbbrev}`,
+                cities: suitableCities
+            });
+
+            const step = addHoursToWallClock(
+                stkYear,
+                stkMonth,
+                stkDay,
+                stkHour,
+                stkMinute,
+                direction === "forward" ? hoursBetween : -hoursBetween
+            );
+
+            stkYear = step.year;
+            stkMonth = step.month;
+            stkDay = step.day;
+            stkHour = step.hour;
+            stkMinute = step.minute;
+        }
+
+        return results;
+    }
+
+    function findLuckyRoute(results, startCity) {
+        function tryOneRoute() {
+            const route = [];
+            const used = new Set();
+
+            const first = results[0];
+            const startEntry = first.cities.find((c) => c.city === startCity);
+
+            if (!startEntry) return [];
+
+            route.push({
+                concertNum: first.concertNum,
+                cetTime: first.cetTime,
+                city: startEntry.city,
+                time: startEntry.time
+            });
+
+            used.add(startCity);
+
+            for (let i = 1; i < results.length; i++) {
+                const available = results[i].cities.filter((c) => !used.has(c.city));
+
+                if (!available.length) break;
+
+                const chosen = available[Math.floor(Math.random() * available.length)];
+
+                route.push({
+                    concertNum: results[i].concertNum,
+                    cetTime: results[i].cetTime,
+                    city: chosen.city,
+                    time: chosen.time
+                });
+
+                used.add(chosen.city);
+            }
+
+            return route;
+        }
+
+        let bestRoute = [];
+
+        for (let i = 0; i < 500; i++) {
+            const route = tryOneRoute();
+            if (route.length > bestRoute.length) {
+                bestRoute = route;
+            }
+        }
+
+        const allCities = new Set(ALL_TIMEZONES.map((c) => c.name));
+        const usedCities = new Set(bestRoute.map((s) => s.city));
+        const unusedCities = [...allCities].filter((c) => !usedCities.has(c)).sort();
+
+        return { bestRoute, unusedCities };
+    }
+
+    // ─── UI (same controls, placed in the page instead of a floating panel) ───
+
+    function buildUI() {
+        const cityOptions = ALL_TIMEZONES
+            .map((c) => c.name)
+            .sort()
+            .map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)
+            .join("");
+
+        const timeOptions = VALID_SHOW_HOURS
+            .map((h) => `${String(h).padStart(2, "0")}:00`)
+            .map((t) => `<option value="${t}">${t}</option>`)
+            .join("");
+
+        const showOptions = Array.from({ length: 49 }, (_, i) =>
+            `<option value="${i + 1}">${i + 1}</option>`
+        ).join("");
+
+        const hourOptions = Array.from({ length: 25 }, (_, i) =>
+            `<option value="${i + 1}">${i + 1}</option>`
+        ).join("");
+
+        document.getElementById("fmp-city").insertAdjacentHTML("beforeend", cityOptions);
+        document.getElementById("fmp-time").insertAdjacentHTML("beforeend", timeOptions);
+        document.getElementById("fmp-shows").insertAdjacentHTML("beforeend", showOptions);
+        document.getElementById("fmp-hours").insertAdjacentHTML("beforeend", hourOptions);
+
+        const today = new Date();
+        const dateInput = document.getElementById("fmp-date");
+        dateInput.value = today.toISOString().split("T")[0];
+
+        document.getElementById("fmp-btn-calc").addEventListener("click", () => {
+            try {
+                const inp = getInputs();
+
+                if (inp.error) {
+                    setOutput(escapeHtml(inp.error));
+                    return;
+                }
+
+                const results = calculateConcertTimes(
+                    inp.startDate,
+                    inp.city,
+                    inp.time,
+                    inp.shows,
+                    inp.hours,
+                    inp.direction
+                );
+
+                let html = "";
+
+                for (const r of results) {
+                    html += `<span class="heading">Concert ${r.concertNum}:  ${escapeHtml(r.cetTime)}</span>\n`;
+
+                    for (const c of r.cities) {
+                        html += `  ${escapeHtml(c.time)}  ${escapeHtml(c.city)}\n`;
+                    }
+
+                    html += "\n";
+                }
+
+                setOutput(html);
+            } catch (e) {
+                setOutput(`Error: ${escapeHtml(e.message)}`);
+            }
+        });
+
+        document.getElementById("fmp-btn-lucky").addEventListener("click", () => {
+            try {
+                const inp = getInputs();
+
+                if (inp.error) {
+                    setOutput(escapeHtml(inp.error));
+                    return;
+                }
+
+                const results = calculateConcertTimes(
+                    inp.startDate,
+                    inp.city,
+                    inp.time,
+                    inp.shows,
+                    inp.hours,
+                    inp.direction
+                );
+
+                const { bestRoute, unusedCities } = findLuckyRoute(results, inp.city);
+
+                let html = `<span class="section-title">✦ Smart Options ✦</span>\n\n`;
+                html += `<span class="heading">Best Route — ${bestRoute.length} cities:</span>\n\n`;
+
+                for (const s of bestRoute) {
+                    html += `  ${escapeHtml(s.time)}  ${escapeHtml(s.city)}\n`;
+                }
+
+                html += `\n<span class="heading">Unused Cities (${unusedCities.length}):</span>\n\n`;
+
+                for (const c of unusedCities) {
+                    html += `  ${escapeHtml(c)}\n`;
+                }
+
+                setOutput(html);
+            } catch (e) {
+                setOutput(`Error: ${escapeHtml(e.message)}`);
+            }
+        });
+    }
+
+    function getInputs() {
+        const dateVal = document.getElementById("fmp-date").value;
+
+        if (!dateVal) {
+            return { error: "Please select a date" };
+        }
+
+        const [y, m, d] = dateVal.split("-");
+        const startDate = `${d}.${m}.${y}`;
+
+        const city = document.getElementById("fmp-city").value;
+        if (!city) {
+            return { error: "Please select a starting city" };
+        }
+
+        const time = document.getElementById("fmp-time").value;
+        if (!time) {
+            return { error: "Please select a starting time" };
+        }
+
+        const shows = document.getElementById("fmp-shows").value;
+        if (!shows) {
+            return { error: "Please select number of shows" };
+        }
+
+        const hours = document.getElementById("fmp-hours").value;
+        if (!hours) {
+            return { error: "Please select hours between shows" };
+        }
+
+        const direction = document.querySelector('input[name="fmp-dir"]:checked').value;
+
+        return {
+            startDate,
+            city,
+            time,
+            shows: parseInt(shows, 10),
+            hours: parseInt(hours, 10),
+            direction
+        };
+    }
+
+    function setOutput(html) {
+        document.getElementById("fmp-output").innerHTML = html;
+    }
+
+    function escapeHtml(value) {
+        return String(value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+    buildUI();
+})();
 </script>
 </body>
 </html>
