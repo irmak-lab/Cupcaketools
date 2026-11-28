@@ -1,0 +1,1822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tour Gap Checker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: the Leni & Lotti cupcake panel, grown into a full page
+   IDEA: a tour planner's worksheet — three pastes in, one verdict out
+   PICTURE: the working tool itself; results column is the payoff
+   COLOUR and TYPE: the userscript's own pinks/lilac/cyan; Nunito
+   LAYOUT: inputs left, results right; stacks under 900px */
+:root{color-scheme:light dark;
+  --bg:light-dark(#FFF0F5,#24161d);--panel:light-dark(#ffffff,#311f29);--ink:light-dark(#4A4A4A,#f3e6ec);
+  --soft:light-dark(#7a6a72,#c9b3be);--border:light-dark(#F48FB1,#b0577a);--head:light-dark(#9c5fae,#d9a8e6);
+  --cyan:#4DD0E1;--pink:#F06292;--lilac:light-dark(#E1BEE7,#5b3f63);
+  --badbg:light-dark(#FFEBEE,#4a2228);--okbg:light-dark(#E8F5E9,#1f3a24)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,'Segoe UI',Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,48px) max(4vw,14px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;color:var(--head);text-wrap:balance}
+.lede{margin:0 0 22px;color:var(--soft);max-width:70ch}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:3px solid var(--border);border-radius:18px;padding:16px;margin-bottom:16px}
+label.t{display:block;font-weight:800;margin-bottom:4px}
+.hint{font-size:13px;color:var(--soft);margin:0 0 8px}
+textarea,input{width:100%;font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:2px solid var(--border);border-radius:12px;padding:10px;outline:none}
+textarea{height:120px;resize:vertical;font-size:14px}
+textarea:focus,input:focus{box-shadow:0 0 0 3px var(--lilac)}
+.count{font-size:13px;font-weight:600;color:var(--head);margin-top:6px}
+.row2{display:flex;gap:10px}.row2>div{flex:1}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+button{min-height:44px;border:none;border-radius:14px;font:800 15px Nunito,sans-serif;cursor:pointer;padding:0 18px;-webkit-appearance:none}
+button:focus-visible{outline:3px solid var(--head);outline-offset:2px}
+#checkButton{flex:2;background:var(--cyan);color:#fff}
+#copyButton{flex:1;background:var(--head);color:#fff}
+#resetButton{flex:1;background:var(--lilac);color:var(--ink)}
+#statusMsg{font-weight:800;color:var(--head);text-align:center;margin:10px 0 0}
+.res{position:sticky;top:14px}
+@media(max-width:900px){.res{position:static}}
+#pm-results{max-height:75vh;overflow-y:auto}
+.empty{color:var(--soft);text-align:center;padding:30px 10px}
+details{font-size:14px;color:var(--soft)}summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>Tour gap checker 🧁</h1>
+  <p class="lede">Paste Upcoming performances and Cities visited once, then use any of the three tools: the day-gap check for a new tour plan, <a href="#stockholm" style="color:var(--head)">Stockholm time</a>, and <a href="#missing" style="color:var(--head)">missing cities</a> from Invitations.</p>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <label class="t" for="pagesInput">1 · Popmundo pages</label>
+        <p class="hint">Copy Upcoming performances and Cities visited (whole page or just the tables, one after the other or both at once) and paste here. Rows with a show time count as booked, rows with only a date count as last visits; everything else is ignored.</p>
+        <textarea id="pagesInput" placeholder="Paste Upcoming performances + Cities visited…" style="height:150px"></textarea>
+        <div class="count" id="pagesCount">Nothing pasted yet</div>
+      </div>
+
+      <div class="card">
+        <label class="t" for="dataInput">2 · New tour plan</label>
+        <div class="row2" style="margin:6px 0 10px">
+          <div><label class="hint" for="pm-minGap">Min gap (days)</label><input id="pm-minGap" type="number" inputmode="numeric"></div>
+          <div><label class="hint" for="pm-maxGap">Max gap (days)</label><input id="pm-maxGap" type="number" inputmode="numeric"></div>
+        </div>
+        <textarea id="dataInput" placeholder="Paste the new tour plan here..." style="height:150px"></textarea>
+        <div class="btns" style="margin-top:12px">
+          <button id="checkButton">CHECK</button>
+          <button id="copyButton">Copy</button>
+          <button id="resetButton">Clear plan</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="res">
+      <div class="card">
+        <div id="pm-dataStatus" class="hint" style="text-align:center">0 cities played · 0 shows booked</div>
+        <p id="statusMsg">Ready 🌸</p>
+        <div id="pm-results" style="margin-top:8px"><div class="empty">Results show up here after CHECK.</div></div>
+      </div>
+      <details class="card">
+        <summary>How the days are counted</summary>
+        <p>Gaps are whole calendar days between the dates printed on the pages and in your plan. Show times and time zones are not part of the sum, so Stockholm time or any other clock can't shift a result.</p>
+        <p>Everything stays in this browser. Your pastes are remembered on this device only.</p>
+      </details>
+    </div>
+  </div>
+</div>
+
+<div class="band" id="stockholm">
+  <h2 style="font-size:clamp(24px,3vw,32px);line-height:1.05;margin:0 0 6px;color:var(--head)">Stockholm time 🐼</h2>
+  <p class="lede">Converts each show from the city's local time to UTC, then to Stockholm time, and lists the hour gap between one show and the next. Time zones and summer/winter time come from your browser's built-in time zone database.</p>
+  <div class="card">
+    <label class="t" for="pandaTimeCalcInput">Shows</label>
+    <p class="hint">Rows like <b>20.11.2026 12:00 Baku</b>, tab-separated date / time / city, or rows copied from Upcoming performances (<b>28.11.2026, 18:00 Club in Glasgow …</b>). Lines without a date and time are skipped.</p>
+    <textarea id="pandaTimeCalcInput" spellcheck="false" style="height:170px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"></textarea>
+    <div class="btns" style="margin-top:12px">
+      <button id="pandaTimeCalcRun" type="button" style="background:var(--cyan);color:#fff">Calculate</button>
+      <button id="pandaFillBooked" type="button" style="background:var(--lilac);color:var(--ink)">Use booked shows</button>
+      <button id="pandaFillAll" type="button" style="background:var(--lilac);color:var(--ink)">Booked + new plan</button>
+      <button id="pandaTimeCalcCopy" type="button" style="background:var(--head);color:#fff">Copy result</button>
+      <button id="pandaTimeCalcClear" type="button" style="background:var(--lilac);color:var(--ink)">Clear</button>
+    </div>
+    <div id="pandaTimeCalcSkipped" class="hint" style="margin-top:8px"></div>
+    <pre id="pandaTimeCalcOutput" style="margin:8px 0 0;min-height:120px;white-space:pre;overflow:auto;border:2px solid var(--border);border-radius:12px;padding:10px;font-size:13px;line-height:1.45"></pre>
+    <div id="pandaTimeCalcErrors" style="margin-top:6px;color:#c62828;font-size:13px;white-space:pre-wrap"></div>
+  </div>
+</div>
+
+<div class="band" id="missing">
+  <h2 style="font-size:clamp(24px,3vw,32px);line-height:1.05;margin:0 0 6px;color:var(--head)">Missing cities 🧁</h2>
+  <p class="lede">Reads the invitation lines (<b>07.02.2026, 18:00 Ankara</b>), finds the cities with no invitation, and lists them by oldest last visit. Last-visit dates come from the Cities visited rows pasted in step 1.</p>
+  <div class="grid">
+    <div class="card">
+      <label class="t" for="invInput">Invitations page</label>
+      <p class="hint">On Artist › Invitations, select the page content, copy, paste here.</p>
+      <textarea id="invInput" placeholder="Paste the Invitations page…" style="height:200px"></textarea>
+      <div class="btns" style="margin-top:12px">
+        <button id="invScan" type="button" style="flex:2;background:var(--cyan);color:#fff">Scan</button>
+        <button id="invCopy" type="button" style="flex:1;background:var(--head);color:#fff">Copy</button>
+        <button id="invClear" type="button" style="flex:1;background:var(--lilac);color:var(--ink)">Clear</button>
+      </div>
+    </div>
+    <div class="card">
+      <div id="invStatus" class="count" style="margin:0 0 4px"></div>
+      <div id="invSummary" style="font-weight:600;margin-bottom:8px"></div>
+      <textarea id="invOutput" readonly style="height:260px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.45"></textarea>
+    </div>
+  </div>
+</div>
+
+<script>
+{
+  'use strict';
+
+  const colors = {
+    bg: '#FFF0F5',
+    border: '#F48FB1',
+    text: 'var(--ink)',
+    header: 'var(--head)',
+    inputBg: 'var(--panel)'
+  };
+
+  const DEFAULT_YEAR = 2026;
+  const ROUTE_TIME_A = "12:00";
+  const ROUTE_TIME_B = "22:00";
+  const TIME_CHOICES = ["12:00", "14:00", "16:00", "18:00", "20:00", "22:00"];
+
+  const DEFAULT_MIN_GAP = 43;
+  const DEFAULT_MAX_GAP = 53;
+  const DAY_MS = 86400000;
+
+  const KEY_DATA = "LL_GAP_savedInputData_v1";
+  const KEY_MIN = "LL_GAP_minGap_v1";
+  const KEY_MAX = "LL_GAP_maxGap_v1";
+  const KEY_PAGES = "LL_GAP_pagesPaste_v1";
+  const KEY_INVITES = "LL_GAP_invitesPaste_v1";
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
+
+  const WEEKDAY_WORDS = new Set([
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+    "pazartesi", "sali", "salı", "carsamba", "çarşamba", "persembe", "perşembe",
+    "cuma", "cumartesi", "pazar"
+  ]);
+
+  const CITY_ROWS = [
+    ["AMS", "Amsterdam", "Amsterdam"],
+    ["ANK", "Ankara", "Ankara"],
+    ["ANT", "Antalya", "Antalya"],
+    ["BA, BUENOS", "Buenos Aires", "Buenos Aires"],
+    ["BAK", "Bakü", "Baku"],
+    ["BAR", "Barselona", "Barcelona"],
+    ["BEL", "Belgrad", "Belgrade"],
+    ["BER", "Berlin", "Berlin"],
+    ["BRU, BRUSSEL, BRUSEL, Bruxelles, Bruxel", "Brüksel", "Brussels"],
+    ["BUC", "Bükreş", "Bucharest"],
+    ["BUD", "Budapeşte", "Budapest"],
+    ["CHI", "Şikago", "Chicago"],
+    ["COP", "Kopenhag", "Copenhagen"],
+    ["DUB", "Dubrovnik", "Dubrovnik"],
+    ["GLA", "Glasgow", "Glasgow"],
+    ["HEL", "Helsinki", "Helsinki"],
+    ["IST, İST, ISTANBUL, İSTANBUL", "İstanbul", "Istanbul"],
+    ["IZM, İZM, IZMIR, İZMIR, İZMİR, Smyrna", "İzmir", "Izmir"],
+    ["JAK, CAK", "Cakarta", "Jakarta"],
+    ["JOH, JH, Cohannesburg", "Johannesburg", "Johannesburg"],
+    ["KIE, Kiev, Kyiv", "Kyiv", "Kyiv"],
+    ["LA, LOS", "Los Angeles", "Los Angeles"],
+    ["LON", "Londra", "London"],
+    ["MAD", "Madrid", "Madrid"],
+    ["MAN", "Manila", "Manila"],
+    ["MEL", "Melbourne", "Melbourne"],
+    ["MEX, Mexico, México, Meksika, Mexica", "Mexico City", "Mexico City"],
+    ["MIL", "Milano", "Milan"],
+    ["MON", "Montreal", "Montreal"],
+    ["MOS", "Moskova", "Moscow"],
+    ["NAS, Nash", "Nashville", "Nashville"],
+    ["NY, NYC", "New York", "New York"],
+    ["PAR", "Paris", "Paris"],
+    ["POR", "Porto", "Porto"],
+    ["RIO", "Rio de Janeiro", "Rio de Janeiro"],
+    ["ROM", "Roma", "Rome"],
+    ["SAR", "Saraybosna", "Sarajevo"],
+    ["SEA", "Seattle", "Seattle"],
+    ["SHA", "Şangay", "Shanghai"],
+    ["SIN", "Singapur", "Singapore"],
+    ["SOF", "Sofya", "Sofia"],
+    ["SP, SAO, Sao Paulo, São Paulo, SaoPaulo", "Sao Paulo", "São Paulo"],
+    ["STO", "Stokholm", "Stockholm"],
+    ["TAL, Talin, Talinn, Tallin", "Tallinn", "Tallinn"],
+    ["TOK, Tokio", "Tokyo", "Tokyo"],
+    ["TOR", "Toronto", "Toronto"],
+    ["TRO, Tromso, Tromsö", "Tromsø", "Tromsø"],
+    ["VIL", "Vilnius", "Vilnius"],
+    ["WAR", "Varşova", "Warsaw"]
+  ];
+
+  function normalizeLoose(s) {
+    return (s || "")
+      .toString()
+      .replace(/\//g, ".")
+      .replace(/,/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function normalizeCityKey(s) {
+    let t = (s || "").toString().trim();
+    t = t.replace(/İ/g, "I").replace(/ı/g, "i");
+    t = t.toLowerCase();
+
+    try {
+      t = t.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    } catch {}
+
+    t = t.replace(/[^a-z0-9\s]/g, " ");
+    t = t.replace(/\s+/g, " ").trim();
+    return t;
+  }
+
+  function stripSeconds(timeStr) {
+    const t = (timeStr || "").trim();
+    const m = t.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (!m) return t;
+    return `${String(m[1]).padStart(2, "0")}:${String(m[2]).padStart(2, "0")}`;
+  }
+
+  function pad2(n) {
+    n = String(n);
+    return n.length === 1 ? "0" + n : n;
+  }
+
+  function normalizeExcelWeirdSpacesKeepTabs(s) {
+    return String(s || "")
+      .replace(/[  ᠎ -​  　]/g, " ");
+  }
+
+  function splitNicknames(raw) {
+    return (raw || "")
+      .split(",")
+      .map(x => x.trim())
+      .filter(Boolean);
+  }
+
+  const CITY_ALIAS_MAP = (() => {
+    const map = Object.create(null);
+
+    for (const row of CITY_ROWS) {
+      const nickRaw = row[0];
+      const tr = row[1];
+      const en = row[2];
+
+      const canonical = normalizeCityKey(en);
+      const trKey = normalizeCityKey(tr);
+      const enKey = normalizeCityKey(en);
+
+      if (trKey) map[trKey] = canonical;
+      if (enKey) map[enKey] = canonical;
+
+      for (const nick of splitNicknames(nickRaw)) {
+        const nk = normalizeCityKey(nick);
+        if (nk) map[nk] = canonical;
+      }
+    }
+
+    return map;
+  })();
+
+  const CANON_TO_EN = (() => {
+    const map = Object.create(null);
+    for (const row of CITY_ROWS) {
+      map[normalizeCityKey(row[2])] = row[2];
+    }
+    return map;
+  })();
+
+  function canonicalizeCityAny(s) {
+    const k = normalizeCityKey(s);
+    return CITY_ALIAS_MAP[k] || k;
+  }
+
+  function cityLabel(canon) {
+    return CANON_TO_EN[canon] || canon;
+  }
+
+  function getCurrentSelectedYear() {
+    const el = document.getElementById("pm-yearSelect");
+    const v = el ? String(el.value || "").trim() : "";
+    return /^\d{4}$/.test(v) ? v : String(DEFAULT_YEAR);
+  }
+
+  function getCurrentSelectedTime() {
+    const el = document.getElementById("pm-timeSelect");
+    const v = el ? stripSeconds(String(el.value || "").trim()) : "";
+    return TIME_CHOICES.includes(v) ? v : ROUTE_TIME_B;
+  }
+
+  function isWeekdayWord(token) {
+    return WEEKDAY_WORDS.has(normalizeCityKey(token));
+  }
+
+  function looksLikeDateToken(token) {
+    return /^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})$/.test((token || "").trim());
+  }
+
+  function looksLikeTimeToken(token) {
+    return /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.test((token || "").trim());
+  }
+
+  function parseDateToken(token) {
+    const m = String(token || "").trim().match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})$/);
+    if (!m) return null;
+    return `${pad2(m[1])}.${pad2(m[2])}.${m[3]}`;
+  }
+
+  function isIgnorableNoiseLine(line) {
+    const s = String(line || "").trim();
+    if (!s) return true;
+
+    return (
+      /^:\w+:$/.test(s) ||
+      /^click to react$/i.test(s) ||
+      /^add reaction$/i.test(s) ||
+      /^reply$/i.test(s) ||
+      /^forward$/i.test(s) ||
+      /^more$/i.test(s) ||
+      /^\[\d{1,2}:\d{2}\]/.test(s) ||
+      /^(monday|tuesday|wednesday|thursday|friday|saturday|sunday),?\s+\d{1,2}\s+/i.test(s)
+    );
+  }
+
+  function parseIsoTourPlanTwoPairRow(rawLine) {
+    const raw = normalizeExcelWeirdSpacesKeepTabs(rawLine || "").trim();
+    if (!raw) return null;
+
+    const mDate = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+    if (!mDate) return null;
+
+    const date = `${pad2(mDate[3])}.${pad2(mDate[2])}.${mDate[1]}`;
+    const rest = raw.slice(mDate[0].length).trim();
+    const timeMatches = [...rest.matchAll(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g)];
+
+    if (!timeMatches.length) return null;
+
+    const entries = [];
+
+    for (let i = 0; i < timeMatches.length; i++) {
+      const timeMatch = timeMatches[i];
+      const time = stripSeconds(timeMatch[0]);
+
+      const cityStart = i === 0
+        ? 0
+        : timeMatches[i - 1].index + timeMatches[i - 1][0].length;
+
+      const cityEnd = timeMatch.index;
+      const cityRaw = rest.slice(cityStart, cityEnd).trim();
+
+      if (!cityRaw || cityRaw === "-") continue;
+
+      entries.push({
+        date,
+        time,
+        cityCanon: canonicalizeCityAny(cityRaw)
+      });
+    }
+
+    if (!entries.length) return null;
+    return { entries };
+  }
+
+  function parseDateCityTimeRow(rawLine) {
+    const raw = normalizeExcelWeirdSpacesKeepTabs(rawLine || "").trim();
+    if (!raw) return null;
+
+    const mDate = raw.match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})\b/);
+    if (!mDate) return null;
+
+    const date = `${pad2(mDate[1])}.${pad2(mDate[2])}.${mDate[3]}`;
+    const rest = raw.slice(mDate[0].length).trim();
+
+    const timeMatches = [...rest.matchAll(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g)];
+    if (!timeMatches.length) return null;
+
+    const entries = [];
+
+    for (let i = 0; i < timeMatches.length; i++) {
+      const timeMatch = timeMatches[i];
+      const time = stripSeconds(timeMatch[0]);
+
+      const cityStart = i === 0
+        ? 0
+        : timeMatches[i - 1].index + timeMatches[i - 1][0].length;
+
+      const cityEnd = timeMatch.index;
+      const cityRaw = rest.slice(cityStart, cityEnd).trim();
+
+      if (!cityRaw || cityRaw === "-") continue;
+
+      entries.push({
+        date,
+        time,
+        cityCanon: canonicalizeCityAny(cityRaw)
+      });
+    }
+
+    if (!entries.length) return null;
+    return { entries };
+  }
+
+  function parseCityFirstFiveColumnRow(rawLine) {
+    const raw0 = (rawLine || "").trim();
+    if (!raw0) return null;
+
+    const raw = normalizeExcelWeirdSpacesKeepTabs(raw0);
+
+    let cols = raw.split(/\t+/).map(x => x.trim()).filter(Boolean);
+    if (cols.length !== 5) {
+      cols = raw.split(/ {2,}/).map(x => x.trim()).filter(Boolean);
+    }
+
+    if (cols.length !== 5) return null;
+
+    const [cityRaw, time1Raw, date1Raw, time2Raw, date2Raw] = cols;
+
+    const cityCanon = canonicalizeCityAny(cityRaw);
+
+    const d1 = parseDateToken(date1Raw);
+    const d2 = parseDateToken(date2Raw);
+    if (!d1 || !d2) return null;
+
+    const t1 = String(time1Raw).trim();
+    const t2 = String(time2Raw).trim();
+
+    const time1 = /^\d{1,2}$/.test(t1) ? `${pad2(t1)}:00` : stripSeconds(t1);
+    const time2 = /^\d{1,2}$/.test(t2) ? `${pad2(t2)}:00` : stripSeconds(t2);
+
+    if (!looksLikeTimeToken(time1) || !looksLikeTimeToken(time2)) return null;
+
+    return {
+      entries: [
+        { date: d1, time: time1, cityCanon },
+        { date: d2, time: time2, cityCanon }
+      ]
+    };
+  }
+
+  function parseTourPlanRow(rawLine) {
+    const raw = normalizeExcelWeirdSpacesKeepTabs(rawLine)
+      .replace(/\t+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (!raw) return null;
+
+    const tokens = raw.split(" ").filter(Boolean);
+    if (!tokens.length) return null;
+
+    let idx = 0;
+
+    if (/^\d+$/.test(tokens[idx]) && tokens[idx + 1] && looksLikeDateToken(tokens[idx + 1])) {
+      idx++;
+    }
+
+    if (!tokens[idx] || !looksLikeDateToken(tokens[idx])) return null;
+    const date = parseDateToken(tokens[idx]);
+    idx++;
+
+    if (tokens[idx] && isWeekdayWord(tokens[idx])) {
+      idx++;
+    }
+
+    if (idx >= tokens.length) return null;
+
+    const entries = [];
+
+    if (looksLikeTimeToken(tokens[idx])) {
+      while (idx < tokens.length) {
+        if (!looksLikeTimeToken(tokens[idx])) return null;
+
+        const time = stripSeconds(tokens[idx]);
+        idx++;
+
+        const cityParts = [];
+        while (idx < tokens.length && !looksLikeTimeToken(tokens[idx])) {
+          cityParts.push(tokens[idx]);
+          idx++;
+        }
+
+        if (!cityParts.length) return null;
+
+        const cityRaw = cityParts.join(" ").trim();
+        if (!cityRaw || cityRaw === "-") continue;
+
+        entries.push({
+          date,
+          time,
+          cityCanon: canonicalizeCityAny(cityRaw)
+        });
+      }
+    } else {
+      while (idx < tokens.length) {
+        const cityParts = [];
+
+        while (idx < tokens.length && !looksLikeTimeToken(tokens[idx])) {
+          cityParts.push(tokens[idx]);
+          idx++;
+        }
+
+        if (!cityParts.length) return null;
+        if (idx >= tokens.length || !looksLikeTimeToken(tokens[idx])) return null;
+
+        const time = stripSeconds(tokens[idx]);
+        idx++;
+
+        const cityRaw = cityParts.join(" ").trim();
+        if (!cityRaw || cityRaw === "-") continue;
+
+        entries.push({
+          date,
+          time,
+          cityCanon: canonicalizeCityAny(cityRaw)
+        });
+      }
+    }
+
+    if (!entries.length) return null;
+    return { entries };
+  }
+
+  function parseExcelRouteStrict(rawLine) {
+    const raw0 = (rawLine || "").trim();
+    if (!raw0) return null;
+
+    const raw = normalizeExcelWeirdSpacesKeepTabs(raw0);
+
+    let cols = raw.split(/\t+/).map(x => x.trim()).filter(x => x.length > 0);
+
+    if (cols.length !== 3) {
+      cols = raw.split(/ {2,}/).map(x => x.trim()).filter(x => x.length > 0);
+    }
+
+    if (cols.length !== 3) return null;
+
+    const dm = cols[0].match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})$/);
+    if (!dm) return null;
+
+    const dd = pad2(dm[1]);
+    const mm = pad2(dm[2]);
+    const yyyy = dm[3];
+
+    const cityA = canonicalizeCityAny(cols[1]);
+    const cityB = canonicalizeCityAny(cols[2]);
+
+    return {
+      entries: [
+        { date: `${dd}.${mm}.${yyyy}`, time: ROUTE_TIME_A, cityCanon: cityA },
+        { date: `${dd}.${mm}.${yyyy}`, time: ROUTE_TIME_B, cityCanon: cityB }
+      ]
+    };
+  }
+
+  function parseLineAny(lineRaw) {
+    const raw = (lineRaw || "").trim();
+    if (!raw) return null;
+
+    {
+      const r = parseIsoTourPlanTwoPairRow(raw);
+      if (r) return r;
+    }
+
+    {
+      const r = parseDateCityTimeRow(raw);
+      if (r) return r;
+    }
+
+    {
+      const r = parseCityFirstFiveColumnRow(raw);
+      if (r) return r;
+    }
+
+    {
+      const r = parseTourPlanRow(raw);
+      if (r) return r;
+    }
+
+    {
+      const line = normalizeLoose(raw);
+      const m = line.match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})\s*(?:,?\s*)?(\d{1,2}:\d{2}(?::\d{2})?)\s+(.+?)\s*$/i);
+      if (m) {
+        const dd = pad2(m[1]);
+        const mm = pad2(m[2]);
+        const yyyy = m[3];
+        const time = stripSeconds(m[4]);
+        const cityCanon = canonicalizeCityAny(m[5].trim());
+        return { entries: [{ date: `${dd}.${mm}.${yyyy}`, time, cityCanon }] };
+      }
+    }
+
+    {
+      const r = parseExcelRouteStrict(raw);
+      if (r) return r;
+    }
+
+    {
+      const clean = normalizeExcelWeirdSpacesKeepTabs(raw).replace(/\t+/g, " ").replace(/\s+/g, " ").trim();
+      const m = clean.match(/^\d+\s+(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*-\s*[A-Za-z]+)?\s+(.+?)\s*$/);
+      if (m) {
+        const dd = pad2(m[1]);
+        const mm = pad2(m[2]);
+        const yyyy = getCurrentSelectedYear();
+        const time = getCurrentSelectedTime();
+        const cityCanon = canonicalizeCityAny(m[3].trim());
+
+        return {
+          entries: [{ date: `${dd}.${mm}.${yyyy}`, time, cityCanon }]
+        };
+      }
+    }
+
+    {
+      const clean = normalizeExcelWeirdSpacesKeepTabs(raw).replace(/\t+/g, " ").replace(/\s+/g, " ").trim();
+      const m = clean.match(/^(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*-\s*[A-Za-z]+)?\s+(.+?)\s*$/);
+      if (m) {
+        const dd = pad2(m[1]);
+        const mm = pad2(m[2]);
+        const yyyy = getCurrentSelectedYear();
+        const time = getCurrentSelectedTime();
+        const cityCanon = canonicalizeCityAny(m[3].trim());
+
+        return {
+          entries: [{ date: `${dd}.${mm}.${yyyy}`, time, cityCanon }]
+        };
+      }
+    }
+
+    {
+      const r = raw.replace(/,/g, " ").replace(/\s+/g, " ").trim();
+      const re = /^(\d{1,2})[.\/](\d{1,2})\s*([\p{L}0-9]+)\s+([\p{L}0-9]+)\s*$/u;
+      const m2 = r.match(re);
+      if (m2) {
+        const dd = pad2(m2[1]);
+        const mm = pad2(m2[2]);
+        const yyyy = getCurrentSelectedYear();
+
+        const cityA = canonicalizeCityAny(m2[3]);
+        const cityB = canonicalizeCityAny(m2[4]);
+
+        return {
+          entries: [
+            { date: `${dd}.${mm}.${yyyy}`, time: ROUTE_TIME_A, cityCanon: cityA },
+            { date: `${dd}.${mm}.${yyyy}`, time: ROUTE_TIME_B, cityCanon: cityB }
+          ]
+        };
+      }
+    }
+
+    {
+      const clean = raw.replace(/,/g, " ").replace(/\s+/g, " ").trim();
+      const m = clean.match(/^(\d{1,2})[.\/](\d{1,2})\s+(.+?)\s*$/);
+      if (m) {
+        const dd = pad2(m[1]);
+        const mm = pad2(m[2]);
+        const yyyy = getCurrentSelectedYear();
+        const time = getCurrentSelectedTime();
+        const cityCanon = canonicalizeCityAny(m[3].trim());
+
+        return {
+          entries: [{ date: `${dd}.${mm}.${yyyy}`, time, cityCanon }]
+        };
+      }
+    }
+
+    return null;
+  }
+
+  // ======= TOUR PLAN CLEAN-UP =======
+  // "stad<TAB>11.02.2027 12:00 Baku (4. gün tek stad)" → "11.02.2027 12:00 Baku"
+  // A word label before the date (stad, bar, …) is dropped; a numbered prefix ("12 05.05.2026") is kept.
+  // Lines that are only a label ("bar") return "".
+  // Big Bang (BB / bigang / big bang) is a show in Rio de Janeiro:
+  // it counts for Stockholm hour gaps, but its city-visit gap is not checked.
+  const FESTIVAL_RE = /\b(big\s*bang|bigang|bb)\b/i;
+  const FESTIVAL_CITY = "Rio de Janeiro";
+
+  function festivalAsCity(line) {
+    return line.replace(FESTIVAL_RE, FESTIVAL_CITY);
+  }
+
+  function cleanPlanLine(line) {
+    let s = normalizeExcelWeirdSpacesKeepTabs(line).replace(/\([^)]*\)/g, " ");
+    const m = s.match(/\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[.\/]\d{1,2}[.\/]\d{4}/);
+    if (m && m.index > 0 && !/\d/.test(s.slice(0, m.index))) s = s.slice(m.index);
+    s = s.trim();
+    if (!m && !/\d/.test(s) && s.split(/\s+/).length <= 2) return "";
+    return s;
+  }
+
+  // Popopalooza runs several days in a real city: every show counts as a normal show there.
+  const PALOOZA_RE = /\b(popopalooza|palooza)\b/ig;
+
+  function isPaloozaLine(line) {
+    PALOOZA_RE.lastIndex = 0;
+    return PALOOZA_RE.test(String(line || ""));
+  }
+
+  function paloozaStrip(line) {
+    return String(line || "").replace(PALOOZA_RE, " ").replace(/\s+-\s+|\s+/g, " ").trim();
+  }
+
+  function isFestivalLine(line) {
+    return FESTIVAL_RE.test(String(line || ""));
+  }
+
+  // ======= PAGE DATA (from pastes instead of the live page) =======
+
+  function extractDate(str) {
+    const m = String(str || "").match(/(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/);
+    if (!m) return null;
+    return {
+      date: `${pad2(m[1])}.${pad2(m[2])}.${m[3]}`,
+      ts: Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]))
+    };
+  }
+
+  function extractTime(str) {
+    const m = String(str || "").match(/(\d{1,2}):(\d{2})/);
+    return m ? `${pad2(m[1])}:${m[2]}` : "";
+  }
+
+  function cellTextNoSortkey(td) {
+    let out = "";
+    td.childNodes.forEach(n => {
+      if (n.nodeType === 1 && n.classList && n.classList.contains("sortkey")) return;
+      out += n.textContent;
+    });
+    return out.trim();
+  }
+
+  // Same row logic as the userscript, used when the clipboard carries the table's HTML
+  function parseCityVisitsRows(rows) {
+    const out = [];
+    rows.forEach(tr => {
+      const tds = tr.querySelectorAll("td");
+      if (tds.length < 2) return;
+
+      const a = tds[0].querySelector("a");
+      if (!a) return;
+
+      const d = extractDate(cellTextNoSortkey(tds[1]));
+      if (!d) return;
+
+      out.push({
+        cityCanon: canonicalizeCityAny(a.textContent.trim()),
+        date: d.date,
+        ts: d.ts,
+        time: "",
+        tickets: tds.length > 3 ? tds[3].textContent.replace(/\D/g, "") : "",
+        src: "played"
+      });
+    });
+    return out;
+  }
+
+  function parseUpcomingRows(rows) {
+    const out = [];
+    rows.forEach(tr => {
+      const tds = tr.querySelectorAll("td");
+      if (tds.length < 2) return;
+
+      const cityLink = tds[1].querySelector('a[href*="/City/"]');
+      if (!cityLink) return;
+
+      const raw = cellTextNoSortkey(tds[0]);
+      const d = extractDate(raw);
+      if (!d) return;
+
+      out.push({
+        cityCanon: canonicalizeCityAny(cityLink.textContent.trim()),
+        date: d.date,
+        ts: d.ts,
+        time: extractTime(raw),
+        tickets: tds.length > 2 ? tds[2].textContent.replace(/\D/g, "") : "",
+        src: "booked"
+      });
+    });
+    return out;
+  }
+
+  function htmlRows(html, tableId) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const t = doc.getElementById(tableId);
+    return t ? t.querySelectorAll("tbody tr") : doc.querySelectorAll("tr");
+  }
+
+  // Plain-text fallback: find a known city name inside a pasted cell
+  const CITY_SCAN_KEYS = (() => {
+    const keys = [];
+    for (const k in CITY_ALIAS_MAP) if (k.length >= 4) keys.push(k);
+    return keys.sort((a, b) => b.length - a.length);
+  })();
+
+  function findCityIn(s) {
+    const hay = " " + normalizeCityKey(s) + " ";
+    let best = null, bestPos = -1;
+    for (const k of CITY_SCAN_KEYS) {
+      const pos = hay.lastIndexOf(" " + k + " ");
+      if (pos > bestPos) { bestPos = pos; best = CITY_ALIAS_MAP[k]; }
+    }
+    return best;
+  }
+
+  function textLines(text) {
+    return normalizeExcelWeirdSpacesKeepTabs(text).split(/\r?\n/).filter(l => l.trim());
+  }
+
+  // Strip markdown links "[City](https://…)" down to "City"
+  function stripLinks(s) {
+    return String(s || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+  }
+
+  // Upcoming row:  28.11.2026, 18:00 <TAB> Club in Glasgow <TAB> 10000 …
+  function parseUpcomingLine(line) {
+    const cols = line.split("\t").map(c => c.trim());
+    const dateCell = extractDate(cols[0]) ? cols[0] : line;
+    const d = extractDate(dateCell);
+    if (!d) return null;
+    const canon = findCityIn(cols[1] || line) || findCityIn(line);
+    if (!canon) return null;
+    return {
+      cityCanon: canon, date: d.date, ts: d.ts, time: extractTime(dateCell),
+      tickets: cols.length > 2 ? cols[2].replace(/\D/g, "") : "",
+      src: "booked"
+    };
+  }
+
+  // Cities visited row:  Rio de Janeiro <TAB> 27.11.2026 <TAB> 64 <TAB> 20000 <TAB> Details
+  function parseVisitLine(line) {
+    const cols = line.split("\t").map(c => c.trim());
+    const d = extractDate(cols[1] || line);
+    if (!d) return null;
+    let canon = canonicalizeCityAny(cols[0]);
+    if (!CANON_TO_EN[canon]) canon = findCityIn(line);
+    if (!canon) return null;
+    return {
+      cityCanon: canon, date: d.date, ts: d.ts, time: "",
+      tickets: cols.length > 3 ? cols[3].replace(/\D/g, "") : "",
+      src: "played"
+    };
+  }
+
+  // One box, both tables: a date with a show time = booked, a date alone = last visit
+  function parsePagesText(text) {
+    const visits = [], upcoming = [];
+    textLines(stripLinks(text)).forEach(line => {
+      if (!extractDate(line)) return;
+      if (/(^|[^\d])\d{1,2}:\d{2}\b/.test(line)) {
+        const r = parseUpcomingLine(line);
+        if (r) upcoming.push(r);
+      } else {
+        const r = parseVisitLine(line);
+        if (r) visits.push(r);
+      }
+    });
+    return { visits, upcoming };
+  }
+
+  let pageData = { visits: [], upcoming: [], ready: true, error: "" };
+
+  // ======= UI =======
+
+  const inputArea = document.getElementById("dataInput");
+  const pagesArea = document.getElementById("pagesInput");
+  const pagesCount = document.getElementById("pagesCount");
+  const checkButton = document.getElementById("checkButton");
+  const copyButton = document.getElementById("copyButton");
+  const resetButton = document.getElementById("resetButton");
+  const statusMsg = document.getElementById("statusMsg");
+  const resultsBox = document.getElementById("pm-results");
+  const dataStatus = document.getElementById("pm-dataStatus");
+  const minGapBox = document.getElementById("pm-minGap");
+  const maxGapBox = document.getElementById("pm-maxGap");
+
+  minGapBox.value = lsGet(KEY_MIN) || String(DEFAULT_MIN_GAP);
+  maxGapBox.value = lsGet(KEY_MAX) || String(DEFAULT_MAX_GAP);
+
+  function updateDataStatus() {
+    dataStatus.textContent = `${pageData.visits.length} cities played · ${pageData.upcoming.length} shows booked`;
+    pagesCount.textContent = pagesArea.value.trim()
+      ? `${pageData.upcoming.length} booked shows · ${pageData.visits.length} city visits read`
+      : "Nothing pasted yet";
+  }
+
+  function reparsePages() {
+    const r = parsePagesText(pagesArea.value);
+    pageData.visits = r.visits;
+    pageData.upcoming = r.upcoming;
+    updateDataStatus();
+  }
+
+  // Pasting straight from Popmundo: if the clipboard carries the tables' HTML,
+  // read rows with the userscript's own cell logic; otherwise parse the text.
+  pagesArea.addEventListener("paste", ev => {
+    const cd = ev.clipboardData;
+    const html = cd ? cd.getData("text/html") : "";
+    if (!html) return;
+    const v = parseCityVisitsRows(htmlRows(html, "tablecities"));
+    const u = parseUpcomingRows(htmlRows(html, "tableupcoming"));
+    if (!v.length && !u.length) return;
+    ev.preventDefault();
+    const add = cd.getData("text/plain");
+    const before = pagesArea.value.slice(0, pagesArea.selectionStart);
+    const after = pagesArea.value.slice(pagesArea.selectionEnd);
+    pagesArea.value = before + add + after;
+    lsSet(KEY_PAGES, pagesArea.value);
+    const textAll = parsePagesText(pagesArea.value);
+    const textAdd = parsePagesText(add);
+    // keep rows parsed from earlier text, swap in the HTML-read rows for this paste
+    pageData.visits = v.length ? textAll.visits.filter(x => !textAdd.visits.some(y => y.cityCanon === x.cityCanon && y.ts === x.ts)).concat(v) : textAll.visits;
+    pageData.upcoming = u.length ? textAll.upcoming.filter(x => !textAdd.upcoming.some(y => y.cityCanon === x.cityCanon && y.ts === x.ts && y.time === x.time)).concat(u) : textAll.upcoming;
+    updateDataStatus();
+  });
+  pagesArea.addEventListener("input", () => { lsSet(KEY_PAGES, pagesArea.value); reparsePages(); });
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function getMinGap() {
+    const v = parseInt(minGapBox.value, 10);
+    return Number.isNaN(v) ? DEFAULT_MIN_GAP : v;
+  }
+
+  function getMaxGap() {
+    const v = parseInt(maxGapBox.value, 10);
+    return Number.isNaN(v) ? DEFAULT_MAX_GAP : v;
+  }
+
+  function row(bg, edge, title, detail) {
+    return `
+      <div style="padding:8px 10px; margin-bottom:6px; border-radius:10px; background:${bg}; border-left:4px solid ${edge};">
+        <div style="font-size:14px; font-weight:800; color:${colors.text};">${title}</div>
+        <div style="font-size:13px; color:${colors.text};">${detail}</div>
+      </div>`;
+  }
+
+  let lastReport = "";
+
+  function runCheck() {
+    if (!pageData.ready) {
+      statusMsg.textContent = "Still loading page data… 🌸";
+      return;
+    }
+
+    const minGap = getMinGap();
+    const maxGap = getMaxGap();
+
+    const lines = inputArea.value
+      .split("\n")
+      .map(l => cleanPlanLine(l))
+      .filter(l => l.length > 0)
+      .filter(l => !isIgnorableNoiseLine(l));
+
+    const pasted = [];
+    const unparsed = [];
+    const festivals = [];
+    const paloozaNoCity = [];
+
+    lines.forEach(line0 => {
+      let line = line0;
+      if (isFestivalLine(line)) {
+        festivals.push(line);
+        return;
+      }
+      if (isPaloozaLine(line)) {
+        line = paloozaStrip(line);
+        if (!findCityIn(line.replace(/[\d.:\/-]+/g, " "))) {
+          paloozaNoCity.push(line0);
+          return;
+        }
+      }
+      const parsed = parseLineAny(line);
+      if (!parsed) {
+        unparsed.push(line);
+        return;
+      }
+
+      parsed.entries.forEach(e => {
+        const d = extractDate(e.date);
+        pasted.push({
+          cityCanon: e.cityCanon,
+          date: d ? d.date : e.date,
+          ts: d ? d.ts : null,
+          time: e.time,
+          src: "new",
+          raw: line
+        });
+      });
+    });
+
+    const byCity = new Map();
+    const add = item => {
+      if (item.ts === null) return;
+      if (!byCity.has(item.cityCanon)) byCity.set(item.cityCanon, []);
+      byCity.get(item.cityCanon).push(item);
+    };
+
+    pageData.visits.forEach(add);
+    pageData.upcoming.forEach(add);
+    pasted.forEach(add);
+
+    byCity.forEach(arr => {
+      arr.sort((a, b) => (a.ts - b.ts) || ((a.src === "new" ? 1 : 0) - (b.src === "new" ? 1 : 0)));
+    });
+
+    let html = "";
+    const text = [];
+    let badGaps = 0;
+    let badCities = 0;
+
+    pasted.forEach(item => {
+      const plain = `${item.date}${item.time ? " " + item.time : ""} · ${cityLabel(item.cityCanon)}`;
+      const label = `${escapeHtml(item.date)}${item.time ? " " + escapeHtml(item.time) : ""} · ${escapeHtml(cityLabel(item.cityCanon))}`;
+
+      if (item.ts === null) {
+        html += row("var(--badbg)", "#E53935", label, "Could not read the date");
+        text.push(`${plain} — could not read the date`);
+      } else if (!CANON_TO_EN[item.cityCanon]) {
+        html += row("var(--badbg)", "#E53935", label, `Unknown city in: ${escapeHtml(item.raw)}`);
+        text.push(`${plain} — unknown city in: ${item.raw}`);
+      }
+    });
+
+    const blocks = [];
+
+    byCity.forEach((arr, canon) => {
+      if (!arr.some(e => e.src === "new")) return;
+
+      const gaps = [];
+      let bad = false;
+
+      for (let i = 1; i < arr.length; i++) {
+        const days = Math.round((arr[i].ts - arr[i - 1].ts) / DAY_MS);
+        const involvesNew = arr[i].src === "new" || arr[i - 1].src === "new";
+        const out = days < minGap || days > maxGap;
+
+        if (involvesNew && out) {
+          bad = true;
+          badGaps++;
+        }
+
+        gaps.push({ days, out, involvesNew });
+      }
+
+      if (!bad) return;
+
+      badCities++;
+      blocks.push({ canon, arr, gaps, firstTs: arr.find(e => e.src === "new").ts });
+    });
+
+    blocks.sort((a, b) => a.firstTs - b.firstTs);
+
+    blocks.forEach(block => {
+      const played = block.arr.find(e => e.src === "played");
+      const lastYear = played && played.tickets
+        ? ` · ${escapeHtml(played.tickets)} tickets last year`
+        : "";
+
+      let body = "";
+
+      if (text.length) text.push("");
+      text.push(`${cityLabel(block.canon)}${played && played.tickets ? ` · ${played.tickets} tickets last year` : ""}`);
+
+      block.arr.forEach((e, i) => {
+        if (i > 0) {
+          const g = block.gaps[i - 1];
+          const gapColor = g.out ? (g.days < minGap ? "#E53935" : "#FB8C00") : "#9E9E9E";
+          const note = g.out ? (g.days < minGap ? " too soon" : " too late") : "";
+
+          body += `<div style="font-size:13px; padding:1px 0 1px 6px; color:${gapColor}; font-weight:${g.out ? "800" : "400"};">↕ ${g.days}d${note}</div>`;
+          text.push(`  ↕ ${g.days}d${note}`);
+        }
+
+        const isNew = e.src === "new";
+        const tag = isNew ? "new" : (e.src === "booked" ? "booked" : "last played");
+        const tickets = (e.src === "booked" && e.tickets) ? ` · ${escapeHtml(e.tickets)} sold` : "";
+        const time = e.time ? " " + escapeHtml(e.time) : "";
+
+        body += `<div style="font-size:14px; color:${colors.text}; font-weight:${isNew ? "800" : "400"};">
+                   ${escapeHtml(e.date)}${time} <span style="color:${colors.header};">${tag}</span>${tickets}
+                 </div>`;
+
+        text.push(`${e.date}${e.time ? " " + e.time : ""} ${tag}${(e.src === "booked" && e.tickets) ? ` · ${e.tickets} sold` : ""}`);
+      });
+
+      html += `
+        <div style="padding:10px; margin-bottom:8px; border-radius:12px; background:${colors.inputBg}; border:2px solid var(--border);">
+          <div style="font-size:15px; font-weight:800; color:${colors.text}; margin-bottom:4px;">
+            ${escapeHtml(cityLabel(block.canon))}<span style="font-weight:400; font-size:13px;">${lastYear}</span>
+          </div>
+          ${body}
+        </div>`;
+    });
+
+    unparsed.forEach(line => {
+      html += row("var(--badbg)", "#E53935", "Unreadable line", escapeHtml(line));
+      text.push(`Unreadable line: ${line}`);
+    });
+
+    paloozaNoCity.forEach(line => {
+      html += row("var(--badbg)", "#E53935", "Popopalooza · which city?", `${escapeHtml(line)} — add the city to this line`);
+      text.push(`Popopalooza, no city: ${line}`);
+    });
+
+    const allClear = !html;
+
+    festivals.forEach(line => {
+      html += row("var(--lilac)", "#9E9E9E", "Big Bang · Rio de Janeiro", `${escapeHtml(line)} — city gap not checked`);
+      text.push(`Big Bang · Rio de Janeiro: ${line} — city gap not checked`);
+    });
+
+    if (allClear) {
+      html = row("var(--okbg)", "#43A047", "All clear", `${pasted.length} shows checked, every gap inside ${minGap}–${maxGap}d`) + html;
+      text.push(`All clear — ${pasted.length} shows checked, every gap inside ${minGap}-${maxGap}d`);
+    }
+
+    lastReport = text.join("\n");
+    resultsBox.innerHTML = html;
+    statusMsg.textContent = `${badCities} cities · ${badGaps} bad gaps${unparsed.length ? ` · ${unparsed.length} unreadable` : ""}`;
+  }
+
+  inputArea.addEventListener("input", () => {
+    lsSet(KEY_DATA, inputArea.value);
+  });
+
+  minGapBox.addEventListener("input", () => lsSet(KEY_MIN, minGapBox.value));
+  maxGapBox.addEventListener("input", () => lsSet(KEY_MAX, maxGapBox.value));
+
+  checkButton.onclick = runCheck;
+
+  copyButton.onclick = () => {
+    if (!lastReport) {
+      statusMsg.textContent = "Nothing to copy yet 🌸";
+      return;
+    }
+
+    const done = () => { statusMsg.textContent = "Copied 🧁"; };
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = lastReport;
+      ta.style.cssText = "position:fixed; top:-1000px; left:-1000px;";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); done(); } catch { statusMsg.textContent = "Could not copy"; }
+      document.body.removeChild(ta);
+    };
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(lastReport).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+  };
+
+  resetButton.onclick = () => {
+    inputArea.value = "";
+    resultsBox.innerHTML = "";
+    lastReport = "";
+    lsSet(KEY_DATA, "");
+    statusMsg.textContent = "Ready 🌸";
+  };
+
+  function init() {
+    const saved = lsGet(KEY_DATA);
+    if (saved !== null) inputArea.value = saved;
+    const p = lsGet(KEY_PAGES);
+    if (p !== null) pagesArea.value = p;
+    const inv = lsGet(KEY_INVITES);
+    if (inv !== null) invInput.value = inv;
+    reparsePages();
+  }
+
+  /********************************************************************
+   * STOCKHOLM TIME DIFFERENCE CALCULATOR (from the panda userscript)
+   ********************************************************************/
+
+  const CITY_TZ = {
+    "Amsterdam": "Europe/Amsterdam",
+    "Ankara": "Europe/Istanbul",
+    "Antalya": "Europe/Istanbul",
+    "Baku": "Asia/Baku",
+    "Barcelona": "Europe/Madrid",
+    "Belgrade": "Europe/Belgrade",
+    "Berlin": "Europe/Berlin",
+    "Brussels": "Europe/Brussels",
+    "Bucharest": "Europe/Bucharest",
+    "Budapest": "Europe/Budapest",
+    "Buenos Aires": "America/Argentina/Buenos_Aires",
+    "Chicago": "America/Chicago",
+    "Copenhagen": "Europe/Copenhagen",
+    "Dubrovnik": "Europe/Zagreb",
+    "Glasgow": "Europe/London",
+    "Helsinki": "Europe/Helsinki",
+    "Istanbul": "Europe/Istanbul",
+    "Izmir": "Europe/Istanbul",
+    "Jakarta": "Asia/Jakarta",
+    "Johannesburg": "Africa/Johannesburg",
+    "Kyiv": "Europe/Kyiv",
+    "London": "Europe/London",
+    "Los Angeles": "America/Los_Angeles",
+    "Madrid": "Europe/Madrid",
+    "Manila": "Asia/Manila",
+    "Melbourne": "Australia/Melbourne",
+    "Mexico City": "America/Mexico_City",
+    "Milan": "Europe/Rome",
+    "Montreal": "America/Toronto",
+    "Moscow": "Europe/Moscow",
+    "Nashville": "America/Chicago",
+    "New York": "America/New_York",
+    "Paris": "Europe/Paris",
+    "Porto": "Europe/Lisbon",
+    "Rio de Janeiro": "America/Sao_Paulo",
+    "Rome": "Europe/Rome",
+    "Sarajevo": "Europe/Sarajevo",
+    "Seattle": "America/Los_Angeles",
+    "Shanghai": "Asia/Shanghai",
+    "Singapore": "Asia/Singapore",
+    "Sofia": "Europe/Sofia",
+    "Stockholm": "Europe/Stockholm",
+    "São Paulo": "America/Sao_Paulo",
+    "Sao Paulo": "America/Sao_Paulo",
+    "Tallinn": "Europe/Tallinn",
+    "Tokyo": "Asia/Tokyo",
+    "Toronto": "America/Toronto",
+    "Tromsø": "Europe/Oslo",
+    "Tromso": "Europe/Oslo",
+    "Vilnius": "Europe/Vilnius",
+    "Warsaw": "Europe/Warsaw"
+  };
+
+  const STOCKHOLM_TZ = "Europe/Stockholm";
+
+  const input = document.getElementById("pandaTimeCalcInput");
+  const output = document.getElementById("pandaTimeCalcOutput");
+  const errorsBox = document.getElementById("pandaTimeCalcErrors");
+  const skippedBox = document.getElementById("pandaTimeCalcSkipped");
+
+  function normalizeCityName(s) {
+    return String(s || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/^sao paulo$/i, "São Paulo")
+      .replace(/^tromso$/i, "Tromsø");
+  }
+
+  function getPartsInZone(epochMs, timeZone) {
+    const dtf = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    });
+
+    const parts = dtf.formatToParts(new Date(epochMs));
+    const out = {};
+
+    for (const p of parts) {
+      if (p.type !== "literal") out[p.type] = p.value;
+    }
+
+    return {
+      year: Number(out.year),
+      month: Number(out.month),
+      day: Number(out.day),
+      hour: Number(out.hour),
+      minute: Number(out.minute),
+      second: Number(out.second)
+    };
+  }
+
+  function partsToUtcMs(parts) {
+    return Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour,
+      parts.minute,
+      parts.second || 0
+    );
+  }
+
+  function zonedLocalTimeToUtcMs(year, month, day, hour, minute, timeZone) {
+    const wantedWallMs = Date.UTC(year, month - 1, day, hour, minute, 0);
+
+    let guessMs = wantedWallMs;
+
+    for (let i = 0; i < 4; i++) {
+      const actualParts = getPartsInZone(guessMs, timeZone);
+      const actualWallMs = partsToUtcMs(actualParts);
+      const diffMs = wantedWallMs - actualWallMs;
+
+      if (diffMs === 0) break;
+      guessMs += diffMs;
+    }
+
+    return guessMs;
+  }
+
+  function formatInZone(epochMs, timeZone) {
+    const p = getPartsInZone(epochMs, timeZone);
+    return `${pad2(p.day)}.${pad2(p.month)}.${p.year} ${pad2(p.hour)}:${pad2(p.minute)}`;
+  }
+
+  function formatUTC(epochMs) {
+    const d = new Date(epochMs);
+    return (
+      `${pad2(d.getUTCDate())}.${pad2(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ` +
+      `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`
+    );
+  }
+
+  function formatGap(ms) {
+    if (ms == null) return "—";
+
+    const totalMinutes = Math.round(ms / 60000);
+    const sign = totalMinutes < 0 ? "-" : "";
+    const abs = Math.abs(totalMinutes);
+    const h = Math.floor(abs / 60);
+    const m = abs % 60;
+
+    if (m === 0) return `${sign}${h}h`;
+    return `${sign}${h}h ${m}m`;
+  }
+
+  function parseLine(line, lineNo) {
+    const raw = line.trim();
+    if (!raw) return null;
+
+    const m = raw.match(/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{1,2}):(\d{2})\s+(.+)$/);
+
+    if (!m) {
+      throw new Error(`Line ${lineNo}: could not parse: ${raw}`);
+    }
+
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    const year = Number(m[3]);
+    const hour = Number(m[4]);
+    const minute = Number(m[5]);
+    const city = normalizeCityName(m[6]);
+
+    const timeZone = CITY_TZ[city];
+
+    if (!timeZone) {
+      throw new Error(`Line ${lineNo}: unknown city/timezone: ${city}`);
+    }
+
+    const utcMs = zonedLocalTimeToUtcMs(year, month, day, hour, minute, timeZone);
+    const stockholmText = formatInZone(utcMs, STOCKHOLM_TZ);
+    const utcText = formatUTC(utcMs);
+
+    return {
+      original: raw,
+      year,
+      month,
+      day,
+      hour,
+      minute,
+      city,
+      timeZone,
+      utcMs,
+      utcText,
+      stockholmText,
+      localText: `${pad2(day)}.${pad2(month)}.${year} ${pad2(hour)}:${pad2(minute)}`
+    };
+  }
+
+  // Page-row adapter: "28.11.2026, 18:00 <TAB> Club in Glasgow <TAB> 10000 …"
+  // becomes "28.11.2026 18:00 Glasgow" before parseLine sees it.
+  // Lines with no date + time (headers, Cities visited rows, page text) are skipped.
+  function prepareStockholmLines(text) {
+    const lines = [];
+    let skipped = 0;
+    stripLinks(normalizeExcelWeirdSpacesKeepTabs(text)).split(/\r?\n/).forEach(line => {
+      const raw = cleanPlanLine(line);
+      if (!raw) return;
+      const m = paloozaStrip(festivalAsCity(raw)).match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4}),?\s+(\d{1,2}):(\d{2})(?::\d{2})?\s+(.+)$/);
+      if (!m) { skipped++; return; }
+      const canon = findCityIn(m[6]) || canonicalizeCityAny(m[6]);
+      const city = CANON_TO_EN[canon] || m[6].trim();
+      lines.push(`${pad2(m[1])}.${pad2(m[2])}.${m[3]} ${pad2(m[4])}:${m[5]} ${city}`);
+    });
+    return { lines, skipped };
+  }
+
+  function calculate() {
+    errorsBox.textContent = "";
+    output.textContent = "";
+
+    const prep = prepareStockholmLines(input.value);
+    skippedBox.textContent = prep.skipped ? `${prep.skipped} lines without a date and time skipped` : "";
+    const lines = prep.lines;
+    const shows = [];
+    const errors = [];
+
+    lines.forEach((line, idx) => {
+      try {
+        const parsed = parseLine(line, idx + 1);
+        if (parsed) shows.push(parsed);
+      } catch (e) {
+        errors.push(e.message);
+      }
+    });
+
+    if (!shows.length) {
+      output.textContent = "No valid rows found.";
+      if (errors.length) errorsBox.textContent = errors.join("\n");
+      return;
+    }
+
+    shows.sort((a, b) => a.utcMs - b.utcMs);
+
+    for (let i = 0; i < shows.length; i++) {
+      shows[i].gapMs = i < shows.length - 1 ? shows[i + 1].utcMs - shows[i].utcMs : null;
+    }
+
+    const table = buildTextTable(shows);
+    const summary = buildSummary(shows);
+
+    output.textContent = table + "\n\n" + summary;
+
+    if (errors.length) {
+      errorsBox.textContent = errors.join("\n");
+    }
+  }
+
+  function buildTextTable(shows) {
+    const headers = [
+      "Local show time",
+      "City",
+      "City timezone",
+      "UTC time",
+      "Stockholm time",
+      "Gap to next"
+    ];
+
+    const rows = shows.map(s => [
+      s.localText,
+      s.city,
+      s.timeZone,
+      s.utcText,
+      s.stockholmText,
+      formatGap(s.gapMs)
+    ]);
+
+    return makeTable(headers, rows);
+  }
+
+  function buildSummary(shows) {
+    const gaps = shows
+      .filter(s => s.gapMs != null)
+      .map(s => s.gapMs);
+
+    const minGap = Math.min(...gaps);
+    const maxGap = Math.max(...gaps);
+
+    const minRows = shows.filter(s => s.gapMs === minGap);
+    const maxRows = shows.filter(s => s.gapMs === maxGap);
+
+    const lines = [];
+
+    lines.push("ONE BY ONE GAP LIST:");
+    lines.push("");
+
+    for (let i = 0; i < shows.length - 1; i++) {
+      const a = shows[i];
+      const b = shows[i + 1];
+
+      lines.push(
+        `${a.city} → ${b.city}: ${formatGap(a.gapMs)} ` +
+        `(${a.stockholmText} Stockholm → ${b.stockholmText} Stockholm)`
+      );
+    }
+
+    lines.push("");
+    lines.push(`Shortest gap: ${formatGap(minGap)}`);
+    for (const s of minRows) {
+      const next = shows[shows.indexOf(s) + 1];
+      if (next) lines.push(`- ${s.city} → ${next.city}`);
+    }
+
+    lines.push("");
+    lines.push(`Longest gap: ${formatGap(maxGap)}`);
+    for (const s of maxRows) {
+      const next = shows[shows.indexOf(s) + 1];
+      if (next) lines.push(`- ${s.city} → ${next.city}`);
+    }
+
+    return lines.join("\n");
+  }
+
+  function makeTable(headers, rows) {
+    const all = [headers, ...rows];
+    const widths = headers.map((_, col) => {
+      return Math.max(...all.map(row => String(row[col] ?? "").length));
+    });
+
+    const fmtRow = row =>
+      row.map((cell, i) => String(cell ?? "").padEnd(widths[i], " ")).join(" | ");
+
+    const sep = widths.map(w => "-".repeat(w)).join("-+-");
+
+    return [
+      fmtRow(headers),
+      sep,
+      ...rows.map(fmtRow)
+    ].join("\n");
+  }
+
+  function fallbackCopyText(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try { document.execCommand("copy"); } catch {}
+    ta.remove();
+  }
+
+  function showLine(e) {
+    return `${e.date} ${e.time} ${cityLabel(e.cityCanon)}`;
+  }
+
+  document.getElementById("pandaTimeCalcRun").addEventListener("click", calculate);
+  document.getElementById("pandaTimeCalcClear").addEventListener("click", () => {
+    input.value = "";
+    output.textContent = "";
+    errorsBox.textContent = "";
+    skippedBox.textContent = "";
+  });
+  document.getElementById("pandaTimeCalcCopy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(output.textContent || "");
+    } catch {
+      fallbackCopyText(output.textContent || "");
+    }
+  });
+  document.getElementById("pandaFillBooked").addEventListener("click", () => {
+    input.value = pageData.upcoming.filter(e => e.time).map(showLine).join("\n");
+    calculate();
+  });
+  document.getElementById("pandaFillAll").addEventListener("click", () => {
+    const plan = [];
+    inputArea.value.split("\n").map(l => paloozaStrip(festivalAsCity(cleanPlanLine(l)))).filter(l => l && !isIgnorableNoiseLine(l)).forEach(l => {
+      const p = parseLineAny(l);
+      if (p) p.entries.forEach(e => { if (e.time && CANON_TO_EN[e.cityCanon]) plan.push(e); });
+    });
+    input.value = pageData.upcoming.filter(e => e.time).concat(plan).map(showLine).join("\n");
+    calculate();
+  });
+
+  /********************************************************************
+   * MISSING CITIES FROM INVITATIONS (from the invitations userscript)
+   ********************************************************************/
+
+  const DIRECTORY = `
+Amsterdam
+Ankara
+Antalya
+Baku
+Barcelona
+Belgrade
+Berlin
+Brussels
+Bucharest
+Budapest
+Buenos Aires
+Chicago
+Copenhagen
+Dubrovnik
+Glasgow
+Helsinki
+Istanbul
+Izmir
+Jakarta
+Johannesburg
+Kyiv
+London
+Los Angeles
+Madrid
+Manila
+Melbourne
+Mexico City
+Milan
+Montreal
+Moscow
+Nashville
+New York
+Paris
+Porto
+Rio de Janeiro
+Rome
+São Paulo
+Sarajevo
+Seattle
+Shanghai
+Singapore
+Sofia
+Stockholm
+Tallinn
+Tokyo
+Toronto
+Tromsø
+Warsaw
+Vilnius
+`.trim().split("\n").map(s => s.trim());
+
+  const normalize = (s) =>
+    String(s || "")
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+
+  function parseDDMMYYYY(dateStr) {
+    const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(dateStr || "").trim());
+    if (!m) return null;
+
+    const dd = parseInt(m[1], 10);
+    const mm = parseInt(m[2], 10);
+    const yyyy = parseInt(m[3], 10);
+
+    const t = new Date(yyyy, mm - 1, dd, 12, 0, 0, 0).getTime();
+    return isNaN(t) ? null : t;
+  }
+
+  function formatDate(ts) {
+    if (ts == null || !isFinite(ts)) return "never";
+
+    const d = new Date(ts);
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const yyyy = d.getFullYear();
+
+    return `${dd}.${mm}.${yyyy}`;
+  }
+
+  function extractCitiesFromDateLines(rawText) {
+    const re = /(?:^|\n)\s*\d{2}\.\d{2}\.\d{4}\s*,\s*\d{2}:\d{2}\s+([A-Za-zÀ-ÖØ-öø-ÿ'’.\- ]+?)\s*(?=\n|$)/g;
+
+    const results = [];
+    let m;
+
+    while ((m = re.exec(rawText)) !== null) {
+      const city = (m[1] || "").trim();
+      if (city) results.push(city);
+    }
+
+    return results;
+  }
+
+  function makeMissingOutputLine(city, ts) {
+    return `${formatDate(ts)} ${city}`;
+  }
+
+  // Last-visit map built from the pasted Cities visited rows (the userscript fetched the page)
+  function visitsMapFromPaste() {
+    const map = Object.create(null);
+    pageData.visits.forEach(v => {
+      const k = normalize(cityLabel(v.cityCanon));
+      const ts = parseDDMMYYYY(v.date);
+      if (!Object.prototype.hasOwnProperty.call(map, k)) {
+        map[k] = ts;
+      } else if (ts && (!map[k] || ts > map[k])) {
+        map[k] = ts;
+      }
+    });
+    return map;
+  }
+
+  function scanInvitations(raw) {
+    const extractedCities = extractCitiesFromDateLines(raw);
+
+    const counts = Object.create(null);
+
+    for (const c of extractedCities) {
+      const k = normalize(c);
+      counts[k] = (counts[k] || 0) + 1;
+    }
+
+    const found = [];
+    const missing = [];
+
+    for (const city of DIRECTORY) {
+      const k = normalize(city);
+      const n = counts[k] || 0;
+
+      if (n === 0) {
+        missing.push(city);
+      } else if (n === 1) {
+        found.push(city);
+      } else {
+        found.push(`${city} (${n})`);
+      }
+    }
+
+    return {
+      found,
+      missing,
+      totalInvites: extractedCities.length,
+    };
+  }
+
+  function buildMissingRows(missingCities, visitsMap) {
+    return missingCities
+      .map((city) => {
+        const k = normalize(city);
+        const ts =
+          visitsMap && Object.prototype.hasOwnProperty.call(visitsMap, k)
+            ? visitsMap[k]
+            : null;
+
+        return { city, ts };
+      })
+      .sort((a, b) => {
+        const at = a.ts == null ? -Infinity : a.ts;
+        const bt = b.ts == null ? -Infinity : b.ts;
+
+        if (at !== bt) return at - bt;
+
+        return a.city.localeCompare(b.city);
+      });
+  }
+
+  const invInput = document.getElementById("invInput");
+  const invOutput = document.getElementById("invOutput");
+  const invSummary = document.getElementById("invSummary");
+  const invStatus = document.getElementById("invStatus");
+
+  function renderMissing() {
+    const raw = normalizeExcelWeirdSpacesKeepTabs(stripLinks(invInput.value)).replace(/\r/g, "");
+    const { found, missing, totalInvites } = scanInvitations(raw);
+    const visitsMap = visitsMapFromPaste();
+    const missingRows = buildMissingRows(missing, visitsMap);
+    const missingLines = missingRows.map(({ city, ts }) => makeMissingOutputLine(city, ts));
+
+    invSummary.textContent =
+      `Invites detected: ${totalInvites} | Directory: ${DIRECTORY.length} | Found: ${found.length} | Missing: ${missing.length}`;
+
+    invOutput.value =
+      missingLines.length
+        ? `missing:\n${missingLines.join("\n")}`
+        : "missing:\nnone";
+
+    invStatus.textContent = pageData.visits.length
+      ? "Scan ✓"
+      : "Scan ✓ · paste Cities visited in step 1 to get last-visit dates";
+  }
+
+  invInput.addEventListener("input", () => lsSet(KEY_INVITES, invInput.value));
+  document.getElementById("invScan").addEventListener("click", renderMissing);
+  document.getElementById("invCopy").addEventListener("click", async () => {
+    const text = invOutput.value || "";
+    if (!text.trim()) { invStatus.textContent = "Nothing to copy"; return; }
+    try {
+      await navigator.clipboard.writeText(text);
+      invStatus.textContent = "Copied ✓";
+    } catch (e) {
+      fallbackCopyText(text);
+      invStatus.textContent = "Copied ✓";
+    }
+  });
+  document.getElementById("invClear").addEventListener("click", () => {
+    invInput.value = "";
+    invOutput.value = "";
+    invSummary.textContent = "";
+    invStatus.textContent = "";
+    lsSet(KEY_INVITES, "");
+  });
+
+  init();
+}
+</script>
+</body>
+</html>
